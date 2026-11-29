@@ -16,6 +16,7 @@ const system = require('../controllers/systemController');
 
 const MANAGE = requireRole('admin', 'manager');
 const SELL = requireRole('admin', 'manager', 'cashier');
+const CAN_WASTE = requireRole('admin', 'manager', 'barista');
 
 router.get('/health', wrap(system.health));
 
@@ -37,7 +38,7 @@ router.post('/ingredients', MANAGE, wrap(inventory.create));
 router.put('/ingredients/:id', MANAGE, wrap(inventory.update));
 router.delete('/ingredients/:id', MANAGE, wrap(inventory.remove));
 router.post('/inventory/import', MANAGE, wrap(inventory.importStock));
-router.post('/inventory/waste', wrap(inventory.waste));
+router.post('/inventory/waste', CAN_WASTE, wrap(inventory.waste));
 router.post('/inventory/count', MANAGE, wrap(inventory.stockCount));
 router.get('/inventory/transactions', wrap(inventory.transactions));
 router.get('/inventory/counts', wrap(inventory.counts));

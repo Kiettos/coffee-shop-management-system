@@ -78,6 +78,9 @@ exports.importStock = (req, res) => {
 
 /** Hủy hàng hỏng / đổ vỡ / hết hạn */
 exports.waste = (req, res) => {
+  if (req.user.role === 'cashier') {
+    throw new HttpError(403, 'Thu ngân không có quyền hủy nguyên liệu');
+  }
   const { ingredient_id, quantity, note } = req.body || {};
   const ing = get('SELECT * FROM ingredients WHERE id = ?', ingredient_id);
   const qty = Number(quantity);
