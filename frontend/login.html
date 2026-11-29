@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#233a31">
+  <title>Đăng nhập · Coffee Manager</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body class="entry">
+  <main class="entry-layout">
+    <section class="entry-photo" aria-label="Coffee Manager">
+      <img src="/img/espresso.jpg" alt="Espresso chảy từ máy pha vào tách gốm tại quầy">
+      <div class="entry-wordmark"><span>Coffee</span><em>Manager</em></div>
+    </section>
+    <section class="entry-panel">
+      <form id="login-form" class="entry-form">
+        <a class="back-to-shop" href="/">Về trang chủ quán</a>
+        <header><p class="section-label">Hệ thống quản lý quán cà phê</p><h1>Đăng nhập</h1></header>
+        <div id="login-error" class="form-error hidden" role="alert"></div>
+        <div class="field"><label for="username">Tên đăng nhập</label><input id="username" name="username" autocomplete="username" autocapitalize="none" placeholder="Nhập tên đăng nhập" required></div>
+        <div class="field"><label for="password">Mật khẩu</label><div class="password-field"><input id="password" name="password" type="password" autocomplete="current-password" required><button id="show-password" type="button" aria-pressed="false">Hiện</button></div></div>
+        <button id="login-btn" class="btn-primary btn-block" type="submit">Đăng nhập</button>
+        <fieldset class="demo-picker"><legend>Chọn tài khoản dùng thử</legend>
+          <div class="role-grid">
+            <button type="button" data-role="admin" data-u="admin" data-p="admin123">Quản trị</button>
+            <button type="button" data-role="manager" data-u="quanly" data-p="quanly123">Quản lý</button>
+            <button type="button" data-role="cashier" data-u="thungan1" data-p="123456">Thu ngân</button>
+            <button type="button" data-role="barista" data-u="phache1" data-p="123456">Pha chế</button>
+          </div>
+          <p id="role-hint" class="role-hint" role="status" hidden></p>
+        </fieldset>
+      </form>
+    </section>
+  </main>
+  <script src="/shared/access.js"></script>
+  <script src="/js/api.js"></script><script src="/js/login.js"></script>
+</body>
+</html>

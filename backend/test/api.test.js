@@ -28,7 +28,7 @@ test.before(async () => {
   const app = createApp();
   await new Promise((r) => { server = app.listen(0, r); });
   base = `http://127.0.0.1:${server.address().port}`;
-  for (const [who, u, p] of [['admin', 'admin', 'admin123'], ['cashier', 'thungan1', '123456'], ['barista', 'phache1', '123456']]) {
+  for (const [who, u, p] of [['admin', 'admin', 'admin123'], ['manager', 'quanly', 'quanly123'], ['cashier', 'thungan1', '123456'], ['barista', 'phache1', '123456']]) {
     const r = await call('POST', '/api/auth/login', { username: u, password: p }, null);
     assert.equal(r.status, 200);
     tokens[who] = r.data.token;
@@ -182,4 +182,206 @@ test('lỗi máy chủ được ghi vào nhật ký lỗi', async () => {
   assert.equal(r.status, 200);
   const logs = (await call('GET', '/api/errors?type=network')).data;
   assert.ok(logs.rows.some((l) => l.message === 'Mất mạng 5 phút'));
+});
+
+test('hàng đợi pha chế chuyển bước, theo bàn mới và loại đơn đã giao hoặc đã hủy', async () => {
+  const items = [{ product_id: productByName('Cà phê sữa đá').id, quantity: 1, note: 'Ít đá' }];
+  const order = (await call('POST', '/api/orders', { table_no: 'A1', items }, 'cashier')).data;
+  const board = async () => (await call('GET', '/api/preparation', null, 'barista')).data.find(t => t.id === order.id);
+  assert.equal((await board()).items[0].note, 'Ít đá');
+  assert.equal((await call('PUT', '/api/orders/' + order.id + '/table', { previous: 'A1', table_no: 'B2' }, 'cashier')).status, 200);
+  assert.equal((await board()).table_no, 'B2');
+  for (const [from, to] of [['queued','making'], ['making','ready'], ['ready','served']]) {
+    assert.equal((await board()).stage, from);
+    assert.equal((await call('PUT', '/api/preparation/' + order.id, { from, to }, 'barista')).status, 200);
+  }
+  assert.equal(await board(), undefined);
+  const second = (await call('POST', '/api/orders', { items }, 'cashier')).data;
+  await call('POST', '/api/orders/' + second.id + '/cancel', { reason: 'Khách đổi ý' }, 'cashier');
+  assert.ok(!(await call('GET', '/api/preparation', null, 'barista')).data.some(t => t.id === second.id));
+});
+
+test('hóa đơn offline giữ đúng giá đã thu dù thực đơn đổi giá', async () => {
+  const menu = (await call('GET', '/api/products?active=1', null, 'cashier')).data;
+  const p = menu.find(x => x.name === 'Cà phê sữa đá');
+  const items = [{ product_id: p.id, quantity: 1, unit_price: p.price, price_stamp: p.price_stamp }];
+  try {
+    await call('PUT', '/api/products/' + p.id, { price: p.price + 6000 });
+    assert.equal((await call('POST', '/api/orders', { items, payment_method: 'cash' }, 'cashier')).data.code, 'PRICE_CHANGED');
+    const sync = (await call('POST', '/api/orders/sync', { orders: [{ client_uuid: 'test-offline-pricing', items }] }, 'cashier')).data;
+    const o = (await call('GET', '/api/orders/' + sync.results[0].id)).data;
+    assert.equal(o.total, p.price);
+    assert.equal(o.payments[0].amount, p.price);
+  } finally { await call('PUT', '/api/products/' + p.id, { price: p.price }); }
+});
+
+test('hủy theo định lượng gốc, phân biệt nguyên liệu hoàn kho và nguyên liệu pha sai', async () => {
+  const p = productByName('Cà phê sữa đá');
+  const milk = get("SELECT id,stock FROM ingredients WHERE name='Sữa đặc'");
+  const op = async () => (await call('POST', '/api/orders', { items: [{ product_id: p.id, quantity: 1 }] })).data;
+  const orders = [await op(), await op()];
+  const original = get('SELECT quantity FROM recipes WHERE product_id=? AND ingredient_id=?', p.id, milk.id).quantity;
+  try {
+    run('UPDATE recipes SET quantity=? WHERE product_id=? AND ingredient_id=?', original+15, p.id, milk.id);
+    for (const [index, order] of orders.entries()) {
+      await call('POST', '/api/orders/' + order.id + '/cancel', { reason: 'Kiểm thử', restock: index === 0 });
+    }
+    assert.equal(stockOf('Sữa đặc'), milk.stock-original);
+    assert.equal(get("SELECT quantity FROM inventory_transactions WHERE order_id=? AND ingredient_id=? AND type='waste'", orders[1].id, milk.id).quantity, -original);
+  } finally { run('UPDATE recipes SET quantity=? WHERE product_id=? AND ingredient_id=?', original, p.id, milk.id); }
+});
+
+test('phân trang giữ tổng toàn kỳ, doanh thu theo món và danh mục khớp giá sau chiết khấu', async () => {
+  const page = (await call('GET', '/api/orders?page=1&limit=2')).data;
+  assert.equal(page.rows.length, 2);
+  assert.ok(page.totals.count > 500);
+  assert.equal(page.totals.count, get('SELECT COUNT(*) AS n FROM orders').n);
+  const next = (await call('GET', '/api/orders?page=2&limit=2')).data;
+  assert.ok(next.rows[0].id < page.rows[1].id);
+  const p = productByName('Cà phê sữa đá');
+  const stats = async () => {
+    const rep = (await call('GET', '/api/reports/full')).data;
+    return [rep.summary.current.revenue, rep.profit.find(x => x.id===p.id).revenue, rep.category.find(x => x.id===p.category_id).revenue];
+  };
+  const before = await stats();
+  await call('POST', '/api/orders', { items: [{ product_id: p.id, quantity: 1 }], discount: 5000, payment_method: 'cash' });
+  const after = await stats();
+  assert.deepEqual(after.map((n,i) => n-before[i]), Array(3).fill(p.price-5000));
+});
+
+test('quản lý bàn và số đơn đang mở, bảo toàn bàn có hóa đơn chờ', async () => {
+  const table = (await call('POST', '/api/tables', { name: 'Sân trong' })).data;
+  const list = async () => (await call('GET', '/api/tables', null, 'cashier')).data.find(t => t.id === table.id);
+  assert.deepEqual((await list()).orders, []);
+  const o = (await call('POST', '/api/orders', { items: [{ product_id: productByName('Bạc xỉu').id, quantity: 1 }], table_no: table.name }, 'cashier')).data;
+  assert.equal((await list()).orders[0].code, o.code);
+  assert.equal((await call('DELETE', '/api/tables/' + table.id)).status, 409);
+  await call('POST', '/api/orders/' + o.id + '/pay', { method: 'cash' }, 'cashier');
+  assert.equal((await list()).orders.length, 0);
+  assert.equal((await call('DELETE', '/api/tables/' + table.id)).status, 200);
+});
+
+test('trang khách lấy thực đơn và thông tin quán trước đăng nhập, theo thay đổi giá và trạng thái bán', async () => {
+  const menu = async () => {
+    const result = await call('GET', '/api/public/menu', null, null);
+    assert.equal(result.status, 200);
+    return result.data;
+  };
+  const initial = await menu();
+  assert.deepEqual(Object.keys(initial.shop).sort(), ['address', 'exampleAddress', 'hours', 'name']);
+  assert.ok(initial.items.length > 0);
+  const sample = initial.items[0];
+  assert.deepEqual(Object.keys(sample).sort(), ['available', 'category', 'description', 'id', 'name', 'price']);
+  assert.equal(typeof sample.available, 'boolean');
+  try {
+    assert.equal((await call('PUT', '/api/products/' + sample.id, { price: sample.price + 1000 })).status, 200);
+    assert.equal((await menu()).items.find(p => p.id === sample.id).price, sample.price + 1000);
+    assert.equal((await call('PUT', '/api/products/' + sample.id, { active: false })).status, 200);
+    assert.ok(!(await menu()).items.some(p => p.id === sample.id));
+    assert.equal((await call('GET', '/api/settings', null, null)).status, 401);
+  } finally { await call('PUT', '/api/products/' + sample.id, { price: sample.price, active: true }); }
+});
+
+test('quyền vận hành tại quầy, kho và cấu hình cửa hàng theo vai trò', async () => {
+  for (const who of ['admin', 'manager', 'cashier', 'barista']) {
+    const me = await call('GET', '/api/auth/me', null, who);
+    assert.equal(me.status, 200);
+    assert.equal(me.data.user.role, who);
+    const manager = who === 'admin' || who === 'manager';
+    const stock = (await call('GET', '/api/ingredients', null, who)).data;
+    assert.equal(Object.hasOwn(stock[0], 'cost_per_unit'), manager);
+    assert.equal((await call('GET', '/api/inventory/counts', null, who)).status, manager ? 200 : 403);
+    assert.equal((await call('GET', '/api/tables', null, who)).status, who === 'barista' ? 403 : 200);
+    const settings = (await call('GET', '/api/settings', null, who)).data;
+    assert.equal(Object.hasOwn(settings, 'payment_fail_rate'), who === 'admin');
+  }
+  assert.equal((await call('POST', '/api/inventory/waste', { quantity: 1 }, 'cashier')).status, 403);
+  const oldSettings = (await call('GET', '/api/settings')).data;
+  try {
+    assert.equal((await call('PUT', '/api/settings', { opening_hours: '07:00–21:00' }, 'manager')).status, 200);
+    assert.equal((await call('GET', '/api/public/menu', null, null)).data.shop.hours, '07:00–21:00');
+    assert.equal((await call('PUT', '/api/settings', { payment_fail_rate: 0 }, 'manager')).status, 403);
+  } finally { await call('PUT', '/api/settings', { opening_hours: oldSettings.opening_hours }); }
+});
+
+test('bàn giao giữa các vai trò và phạm vi đơn theo ngày làm việc', async () => {
+  const p = productByName('Bạc xỉu');
+  const order = (await call('POST', '/api/orders', { items: [{ product_id: p.id, quantity: 1 }] }, 'cashier')).data;
+  run("UPDATE orders SET created_at=datetime('now','localtime','-1 day') WHERE id=?", order.id);
+  const route = '/api/orders/' + order.id;
+  const update = (who, from, to) => call('PUT', '/api/preparation/' + order.id, { from, to }, who);
+  assert.equal((await call('GET', route, null, 'cashier')).status, 200);
+  assert.equal((await update('cashier', 'queued', 'making')).status, 403);
+  assert.equal((await update('barista', 'queued', 'making')).status, 200);
+  assert.equal((await update('barista', 'making', 'ready')).status, 200);
+  assert.equal((await update('cashier', 'ready', 'served')).status, 200);
+  assert.equal((await call('POST', route + '/pay', { method: 'cash' }, 'barista')).status, 403);
+  assert.equal((await call('POST', route + '/pay', { method: 'cash' }, 'cashier')).status, 200);
+  assert.equal((await call('GET', route, null, 'barista')).status, 404);
+  assert.equal((await call('GET', route, null, 'manager')).status, 200);
+});
+
+test('quản lý tài khoản tại quầy, đổi mật khẩu cá nhân và hiệu lực phiên', async () => {
+  const username = 'kiemthu_vaitro';
+  const account = await call('POST', '/api/employees', {
+    full_name: 'Nhân viên kiểm thử', username, password: 'demo111', role: 'cashier',
+  }, 'manager');
+  assert.equal(account.status, 201);
+  const path = '/api/employees/' + account.data.id;
+  const signIn = password => call('POST', '/api/auth/login', { username, password }, null);
+  const first = await signIn('demo111');
+  tokens.temp = first.data.token;
+  assert.equal((await call('PUT', path, { role: 'manager' }, 'manager')).status, 403);
+  assert.equal((await call('PUT', path, { role: 'barista' }, 'manager')).status, 200);
+  assert.equal((await call('GET', '/api/auth/me', null, 'temp')).status, 401);
+  tokens.temp = (await signIn('demo111')).data.token;
+  const password = await call('POST', '/api/auth/change-password', { old_password: 'demo111', new_password: 'demo222' }, 'temp');
+  assert.equal(password.status, 200);
+  assert.equal((await call('GET', '/api/auth/me', null, 'temp')).status, 401);
+  tokens.temp = password.data.token;
+  assert.equal((await call('GET', '/api/auth/me', null, 'temp')).data.user.role, 'barista');
+  await call('PUT', path, { active: false }, 'manager');
+  assert.equal((await call('GET', '/api/auth/me', null, 'temp')).status, 401);
+  assert.equal((await signIn('demo222')).status, 403);
+  assert.equal((await call('PUT', path, { active: true, role: 'manager' })).status, 200);
+  assert.equal((await call('GET', '/api/auth/me', null, 'temp')).status, 401);
+  assert.equal((await signIn('demo222')).data.user.role, 'manager');
+});
+
+test('danh sách hơn 50 đơn chờ giữ tổng và thu được đơn ở trang cuối', async () => {
+  const p = (await call('POST', '/api/products', {
+    name: 'Món kiểm thử phân trang', category_id: productByName('Bạc xỉu').category_id, price: 25000, recipe: [],
+  })).data;
+  let oldest;
+  for (let i = 0; i < 51; i++) {
+    const result = await call('POST', '/api/orders', { table_no: 'TEST-51', items: [{ product_id: p.id, quantity: 1 }] }, 'cashier');
+    assert.equal(result.status, 201);
+    if (i === 0) oldest = result.data.id;
+  }
+  const query = '/api/orders?status=pending&q=TEST-51&limit=20&page=';
+  const last = (await call('GET', query + '3', null, 'cashier')).data;
+  assert.equal(last.totals.count, 51);
+  assert.equal(last.pages, 3);
+  assert.equal(last.rows.length, 11);
+  assert.equal(last.rows.at(-1).id, oldest);
+  assert.equal((await call('POST', '/api/orders/' + oldest + '/pay', { method: 'cash', received: 25000 }, 'cashier')).status, 200);
+  const after = (await call('GET', query + '3', null, 'cashier')).data;
+  assert.equal(after.totals.count, 50);
+  assert.ok(!after.rows.some(row => row.id === oldest));
+});
+
+test('dự báo kho dùng đủ 14 ngày lịch và 7 ngày gần nhất, gồm hôm nay', async () => {
+  const ingredient = (await call('POST', '/api/ingredients', { name: 'Nguyên liệu thử biên ngày', unit: 'g', stock: 1400, cost_per_unit: 2 })).data;
+  const addUsage = (offset, quantity) => run(`INSERT INTO inventory_transactions
+    (ingredient_id, type, quantity, unit_cost, created_at)
+    VALUES (?, 'consume', ?, 2, datetime('now','localtime','start of day',?))`, ingredient.id, -quantity, offset + ' days');
+  for (let day = 0; day < 14; day++) addUsage(-day, 10);
+  addUsage(-7, 70);
+  addUsage(-14, 2000);
+  addUsage(1, 2000);
+  const rows = (await call('GET', '/api/reports/forecast')).data;
+  const row = rows.find(r => r.id === ingredient.id);
+  assert.equal(row.daily_usage, 15);
+  assert.equal(row.trend_pct, -33.33);
+  assert.equal(row.days_left, 93.33);
 });

@@ -5,6 +5,7 @@
   const TOKEN_KEY = 'csm_token';
   const USER_KEY = 'csm_user';
   const QUEUE_KEY = 'csm_offline_orders';
+  const ORDER_PREFIX = 'csm_order_v3:';
   const ERR_KEY = 'csm_pending_errors';
 
   class ApiError extends Error {
@@ -45,10 +46,11 @@
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), timeout);
       let res;
+      const token = Api.token;
       try {
         res = await fetch(url, {
           method,
-          headers: { 'Content-Type': 'application/json', ...(Api.token ? { Authorization: `Bearer ${Api.token}` } : {}) },
+          headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
           body: body === undefined ? undefined : JSON.stringify(body),
           signal: ctrl.signal,
           cache: 'no-store',
@@ -62,15 +64,17 @@
       // Service worker trả 503 + header này khi không có mạng
       if (res.status === 503 && res.headers.get('X-Offline') === '1') { setOnline(false); throw new NetworkError(); }
       setOnline(res.headers.get('X-Offline') !== 'cache'); // 'cache' = SW trả bản lưu tạm khi mất mạng
+      if (res.status === 401 && !url.includes('/auth/login')) {
+        if (token === Api.token) {
+          Api.clearSession();
+          location.replace(`/login.html?expired=1&next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
+        }
+        throw new ApiError('Phiên đăng nhập đã hết hạn', 401);
+      }
       if (raw) return res;
       let data = null;
       const text = await res.text();
       try { data = text ? JSON.parse(text) : null; } catch { data = { error: text }; }
-      if (res.status === 401 && !url.includes('/auth/login')) {
-        Api.clearSession();
-        location.href = `/index.html?expired=1&next=${encodeURIComponent(location.pathname)}`;
-        throw new ApiError('Phiên đăng nhập hết hạn', 401, data);
-      }
       if (!res.ok) throw new ApiError(data?.error || `Lỗi ${res.status}`, res.status, data);
       return data;
     },
@@ -136,16 +140,37 @@
 
   /* ---------------- Hàng đợi đơn offline ---------------- */
   const Offline = {
-    list() { try { return JSON.parse(localStorage.getItem(QUEUE_KEY) || '[]'); } catch { return []; } },
-    save(list) { localStorage.setItem(QUEUE_KEY, JSON.stringify(list)); state.listeners.forEach((fn) => fn(state.online)); },
+    list() {
+      const legacy = localStorage.getItem(QUEUE_KEY);
+      if (legacy) {
+        // Hàng đợi phiên bản cũ chưa có mã nhân viên. Giữ nguyên thứ tự và UUID.
+        const entries = JSON.parse(legacy);
+        for (const order of entries) {
+          const key = ORDER_PREFIX + order.client_uuid;
+          if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify(order));
+        }
+        localStorage.removeItem(QUEUE_KEY);
+      }
+      const orders = [];
+      const userId = Api.user?.id;
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key?.startsWith(ORDER_PREFIX)) continue;
+        const order = JSON.parse(localStorage.getItem(key));
+        if (order && (!order.employee_id || order.employee_id === userId)) orders.push(order);
+      }
+      return orders.sort((a, b) => a.created_at.localeCompare(b.created_at));
+    },
+    notify() { state.listeners.forEach(fn => fn(state.online)); },
     add(order) {
       const o = {
-        ...order,
+        ...order, employee_id: Api.user?.id,
         client_uuid: order.client_uuid || (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`),
         created_at: new Date().toLocaleString('sv-SE'), // 'YYYY-MM-DD HH:MM:SS' giờ địa phương
         offline_code: `OFF-${Date.now().toString(36).toUpperCase()}`,
       };
-      Offline.save([...Offline.list(), o]);
+      localStorage.setItem(ORDER_PREFIX + o.client_uuid, JSON.stringify(o));
+      Offline.notify();
       return o;
     },
     count() { return Offline.list().length; },
@@ -158,11 +183,16 @@
         const list = Offline.list();
         const res = await Api.post('/api/orders/sync', { orders: list }, { timeout: 30000 });
         const done = new Set(res.results.filter((r) => r.ok).map((r) => r.client_uuid));
-        const failed = list.filter((o) => !done.has(o.client_uuid)).map((o) => ({
-          ...o, sync_error: res.results.find((r) => r.client_uuid === o.client_uuid)?.error,
-        }));
-        Offline.save(failed);
-        return { synced: done.size, failed: failed.length };
+        const errors = new Map(res.results.filter(r => !r.ok).map(r => [r.client_uuid, r.error]));
+        for (const order of list) {
+          const key = ORDER_PREFIX + order.client_uuid;
+          if (done.has(order.client_uuid)) localStorage.removeItem(key);
+          else if (errors.has(order.client_uuid) && localStorage.getItem(key)) {
+            localStorage.setItem(key, JSON.stringify({ ...order, sync_error: errors.get(order.client_uuid) }));
+          }
+        }
+        Offline.notify();
+        return { synced: done.size, failed: errors.size };
       } catch (e) {
         if (!e.network) console.warn('Đồng bộ thất bại', e);
         return null;
@@ -170,7 +200,7 @@
         Offline.syncing = false;
       }
     },
-    remove(uuid) { Offline.save(Offline.list().filter((o) => o.client_uuid !== uuid)); },
+    remove(uuid) { localStorage.removeItem(ORDER_PREFIX + uuid); Offline.notify(); },
   };
 
   window.addEventListener('online', () => Api.ping());

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#4a3324">
+  <meta name="theme-color" content="#233a31">
   <title>Sản phẩm & công thức - Coffee Manager</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
@@ -12,19 +12,21 @@
 <body>
   <div id="page" class="hidden">
     <div class="card">
-      <div class="card-head"><h2>Danh mục</h2><span class="muted small">Nhấp đúp vào danh mục để sửa / xóa</span><button class="btn-sm" id="btn-cat">➕ Thêm danh mục</button></div>
+      <div class="card-head"><h2>Danh mục</h2><span class="muted small">Nhấp đúp vào danh mục để sửa / xóa</span><button class="btn-sm" id="btn-cat">Thêm danh mục</button></div>
       <div class="chips" id="cats"></div>
     </div>
     <div class="card">
       <div class="card-head">
         <h2>Thực đơn</h2>
-        <input type="search" id="q" placeholder="🔍 Tìm món" style="width:200px">
+        <a class="btn btn-sm" href="/#thuc-don">Xem trang khách</a>
+        <input type="search" id="q" placeholder="Tìm món" style="width:200px">
         <label style="font-weight:400;display:flex;gap:6px;align-items:center;margin:0"><input type="checkbox" id="show-inactive" style="width:auto;min-height:auto"> Hiện món ngừng bán</label>
-        <button class="btn-primary" id="btn-add">➕ Thêm món</button>
+        <button class="btn-primary" id="btn-add">Thêm món</button>
       </div>
       <div id="t-products"></div>
     </div>
   </div>
+  <script src="/shared/access.js"></script>
   <script src="/js/api.js"></script>
   <script src="/js/layout.js"></script>
   <script src="/js/products.js"></script>

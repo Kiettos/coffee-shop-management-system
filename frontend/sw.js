@@ -1,21 +1,27 @@
 /* Service worker: cho phép mở ứng dụng & bán hàng khi mất mạng (PWA) */
-const CACHE = 'csm-v2';
+importScripts('/js/menu-catalog.js');
+const CACHE = 'csm-v6';
 const SHELL = [
-  '/', '/index.html', '/order.html', '/orders.html', '/dashboard.html', '/forecast.html', '/inventory.html',
-  '/products.html', '/employees.html', '/system.html',
+  '/shared/access.js', '/', '/index.html', '/login.html', '/js/storefront.js', '/js/menu-catalog.js', '/css/storefront.css', '/img/ca-phe-phin.webp', '/order.html', '/orders.html', '/dashboard.html', '/forecast.html', '/inventory.html',
+  '/tables.html', '/js/tables.js', '/preparation.html', '/js/preparation.js', '/img/espresso.jpg', '/products.html', '/employees.html', '/system.html',
   '/css/style.css', '/js/api.js', '/js/layout.js', '/js/charts.js', '/js/login.js', '/js/order.js', '/js/orders.js',
   '/js/dashboard.js', '/js/forecast.js', '/js/inventory.js', '/js/products.js', '/js/employees.js', '/js/system.js',
+  ...MenuCatalog.images,
   '/vendor/chart.umd.js', '/manifest.webmanifest', '/img/icon.svg',
 ];
 // API được phép dùng bản lưu tạm khi offline (để vẫn hiện thực đơn)
-const API_CACHEABLE = ['/api/products', '/api/categories', '/api/settings', '/api/auth/me'];
+const API_CACHEABLE = ['/api/public/menu'];
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then(async cache => {
+    await cache.addAll(SHELL);
+    // Lần tải trang đầu tiên có thể diễn ra trước khi service worker kiểm soát tab.
+    await cache.add('/api/public/menu').catch(() => {});
+  }).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('csm-') && k !== CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
@@ -32,7 +38,10 @@ self.addEventListener('fetch', (e) => {
     e.respondWith((async () => {
       try {
         const res = await fetch(e.request);
-        if (cacheable && res.ok) (await caches.open(CACHE)).put(e.request, res.clone());
+        if (cacheable && res.ok) {
+          const copy = res.clone();
+          await caches.open(CACHE).then(cache => cache.put(e.request, copy)).catch(() => {});
+        }
         return res;
       } catch {
         if (cacheable) {
@@ -59,7 +68,12 @@ self.addEventListener('fetch', (e) => {
       return res;
     } catch {
       const hit = await caches.match(e.request, { ignoreSearch: true });
-      return hit || caches.match('/index.html');
+      if (hit) return hit;
+      if (e.request.mode === 'navigate') {
+        const home = await caches.match('/index.html');
+        if (home) return home;
+      }
+      return Response.error();
     }
   })());
 });

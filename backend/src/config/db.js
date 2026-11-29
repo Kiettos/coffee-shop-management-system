@@ -23,7 +23,27 @@ function getDb() {
   if (!db) {
     db = new DatabaseSync(resolveDbPath());
     db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
-    db.exec(fs.readFileSync(SCHEMA_FILE, 'utf8'));
+    db.exec('BEGIN IMMEDIATE');
+    try {
+      const hasLayout = db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dining_tables'").get();
+      db.exec(fs.readFileSync(SCHEMA_FILE, 'utf8'));
+      const employeeColumns = db.prepare('PRAGMA table_info(employees)').all();
+      if (!employeeColumns.some(c => c.name === 'session_version')) db.exec('ALTER TABLE employees ADD COLUMN session_version INTEGER NOT NULL DEFAULT 1');
+      const productColumns = db.prepare('PRAGMA table_info(products)').all();
+      if (!productColumns.some(c => c.name === 'description')) {
+        db.exec("ALTER TABLE products ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+        require('../db/sampleProducts').fillOriginalDescriptions(db);
+      }
+      if (!hasLayout) {
+        const insert = db.prepare('INSERT INTO dining_tables (name) VALUES (?)');
+        for (let i = 1; i <= 15; i++) insert.run(String(i));
+      }
+      db.exec('COMMIT');
+    } catch (error) {
+      db.exec('ROLLBACK');
+      closeDb();
+      throw error;
+    }
   }
   return db;
 }

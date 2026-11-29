@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS employees (
   full_name     TEXT    NOT NULL,
   username      TEXT    NOT NULL UNIQUE,
   password_hash TEXT    NOT NULL,
+  session_version INTEGER NOT NULL DEFAULT 1,
   role          TEXT    NOT NULL CHECK (role IN ('admin','manager','cashier','barista')),
   phone         TEXT,
   hourly_wage   REAL    NOT NULL DEFAULT 0,
@@ -27,6 +28,7 @@ CREATE TABLE IF NOT EXISTS categories (
 CREATE TABLE IF NOT EXISTS products (
   id          INTEGER PRIMARY KEY AUTOINCREMENT,
   name        TEXT    NOT NULL,
+  description TEXT NOT NULL DEFAULT '',
   category_id INTEGER NOT NULL REFERENCES categories(id),
   price       REAL    NOT NULL CHECK (price >= 0),
   active      INTEGER NOT NULL DEFAULT 1,
@@ -150,3 +152,24 @@ CREATE TABLE IF NOT EXISTS settings (
   key   TEXT PRIMARY KEY,
   value TEXT
 );
+
+-- Định lượng thực xuất của từng dòng món để hoàn kho đúng khi công thức thay đổi.
+CREATE TABLE IF NOT EXISTS order_item_usage (
+  item_id INTEGER PRIMARY KEY REFERENCES order_items(id) ON DELETE CASCADE,
+  ingredients TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS preparation_tickets (
+  order_id INTEGER PRIMARY KEY REFERENCES orders(id) ON DELETE CASCADE,
+  stage TEXT NOT NULL DEFAULT 'queued' CHECK (stage IN ('queued','making','ready','served')),
+  updated_at TEXT NOT NULL DEFAULT (datetime('now','localtime'))
+);
+CREATE INDEX IF NOT EXISTS idx_preparation_stage ON preparation_tickets(stage, order_id);
+INSERT OR IGNORE INTO preparation_tickets (order_id)
+SELECT id FROM orders WHERE status = 'pending' AND offline = 0;
+
+CREATE TABLE IF NOT EXISTS dining_tables (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL COLLATE NOCASE UNIQUE
+);
+CREATE INDEX IF NOT EXISTS idx_open_tables ON orders(table_no) WHERE status='pending';

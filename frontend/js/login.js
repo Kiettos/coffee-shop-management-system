@@ -4,17 +4,46 @@
   const btn = document.getElementById('login-btn');
   const params = new URLSearchParams(location.search);
 
-  const HOME = { admin: '/dashboard.html', manager: '/dashboard.html', cashier: '/order.html', barista: '/orders.html' };
 
   const showErr = (m) => { errBox.textContent = m; errBox.classList.remove('hidden'); };
-  if (params.get('expired')) showErr('Phiên đăng nhập đã hết hạn, vui lòng đăng nhập lại.');
+  if (params.get('expired')) showErr('Phiên đăng nhập không còn hiệu lực. Vui lòng đăng nhập lại.');
 
-  // Đã đăng nhập -> vào thẳng
-  if (Api.token && Api.user && !params.get('expired')) location.href = params.get('next') || HOME[Api.user.role] || '/order.html';
-
-  document.querySelectorAll('.demo-accounts code').forEach((c) => {
-    c.onclick = () => { form.username.value = c.dataset.u; form.password.value = c.dataset.p; form.password.focus(); };
+  const next = params.get('next');
+  function destination(role) {
+    const home = CoffeeAccess.profiles[role]?.home || '/';
+    if (!next?.startsWith('/')) return home;
+    try {
+      const target = new URL(next, location.origin);
+      if (target.origin === location.origin && CoffeeAccess.canOpen(role, target.pathname)) return target.pathname + target.search + target.hash;
+    } catch { /* Liên kết cũ hoặc không hợp lệ. */ }
+    return home;
+  }
+  if (Api.token && Api.user && !params.get('expired')) location.replace(destination(Api.user.role));
+  const roles = [...form.querySelectorAll('[data-u]')];
+  function markRole() {
+    const selected = roles.find(button => button.dataset.u === form.username.value);
+    const hint = document.getElementById('role-hint');
+    hint.textContent = selected ? CoffeeAccess.profiles[selected.dataset.role].description : '';
+    hint.hidden = !selected;
+    roles.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.u === form.username.value)));
+  }
+  roles.forEach(button => {
+    button.onclick = () => {
+      form.username.value = button.dataset.u;
+      form.password.value = button.dataset.p;
+      errBox.classList.add('hidden');
+      markRole();
+      btn.focus();
+    };
   });
+  form.username.addEventListener('input', markRole);
+  const toggle = document.getElementById('show-password');
+  toggle.onclick = () => {
+    const show = form.password.type === 'password';
+    form.password.type = show ? 'text' : 'password';
+    toggle.textContent = show ? 'Ẩn' : 'Hiện';
+    toggle.setAttribute('aria-pressed', String(show));
+  };
 
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -27,8 +56,7 @@
     try {
       const { token, user } = await Api.post('/api/auth/login', { username, password });
       Api.saveSession(token, user);
-      const next = params.get('next');
-      location.href = next && next !== '/index.html' ? next : HOME[user.role] || '/order.html';
+      location.href = destination(user.role);
     } catch (err) {
       showErr(err.network ? 'Không kết nối được máy chủ. Kiểm tra mạng / máy chủ rồi thử lại.' : err.message);
     } finally {

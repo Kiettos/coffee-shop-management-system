@@ -51,28 +51,7 @@ const INGREDIENTS = [
   ['Ly nhựa', 'cái', 1200, 200, 'Bao bì Tân Tiến'],
 ];
 
-// [tên, danh mục, giá, độ phổ biến, công thức {nguyên liệu: định lượng}]
-const PRODUCTS = [
-  ['Cà phê đen đá', 'Cà phê', 25000, 9, { 'Cà phê Robusta': 20, 'Đường': 10, 'Đá viên': 150, 'Ly nhựa': 1 }],
-  ['Cà phê sữa đá', 'Cà phê', 29000, 14, { 'Cà phê Robusta': 20, 'Sữa đặc': 30, 'Đá viên': 150, 'Ly nhựa': 1 }],
-  ['Bạc xỉu', 'Cà phê', 32000, 10, { 'Cà phê Robusta': 10, 'Sữa đặc': 25, 'Sữa tươi': 60, 'Đá viên': 150, 'Ly nhựa': 1 }],
-  ['Cà phê muối', 'Cà phê', 35000, 8, { 'Cà phê Robusta': 20, 'Sữa đặc': 20, 'Kem whipping': 30, 'Muối hồng': 1, 'Đá viên': 120, 'Ly nhựa': 1 }],
-  ['Cappuccino', 'Cà phê', 45000, 4, { 'Cà phê Arabica': 18, 'Sữa tươi': 150, 'Bột cacao': 1 }],
-  ['Latte', 'Cà phê', 45000, 4, { 'Cà phê Arabica': 18, 'Sữa tươi': 180 }],
-  ['Americano', 'Cà phê', 39000, 1.5, { 'Cà phê Arabica': 18, 'Đá viên': 150, 'Ly nhựa': 1 }],
-  ['Trà đào cam sả', 'Trà', 45000, 9, { 'Trà đen': 5, 'Syrup đào': 20, 'Đào ngâm': 2, 'Cam': 0.25, 'Sả': 1, 'Đường': 15, 'Đá viên': 180, 'Ly nhựa': 1 }],
-  ['Trà chanh', 'Trà', 25000, 6, { 'Trà đen': 4, 'Chanh': 0.5, 'Đường': 20, 'Đá viên': 180, 'Ly nhựa': 1 }],
-  ['Trà ô long sữa', 'Trà', 39000, 5, { 'Trà ô long': 6, 'Sữa tươi': 80, 'Sữa đặc': 15, 'Đá viên': 150, 'Ly nhựa': 1 }],
-  ['Matcha latte', 'Trà', 45000, 4, { 'Bột matcha': 4, 'Sữa tươi': 150, 'Đường': 10, 'Đá viên': 120, 'Ly nhựa': 1 }],
-  ['Matcha đá xay', 'Đá xay', 55000, 4, { 'Bột matcha': 6, 'Sữa tươi': 100, 'Bột base đá xay': 25, 'Kem whipping': 30, 'Đá viên': 200, 'Ly nhựa': 1 }],
-  ['Socola đá xay', 'Đá xay', 55000, 3, { 'Bột cacao': 20, 'Sữa tươi': 100, 'Bột base đá xay': 25, 'Kem whipping': 30, 'Đá viên': 200, 'Ly nhựa': 1 }],
-  ['Caramel đá xay', 'Đá xay', 55000, 2.5, { 'Syrup caramel': 25, 'Cà phê Robusta': 10, 'Sữa tươi': 100, 'Bột base đá xay': 25, 'Kem whipping': 30, 'Đá viên': 200, 'Ly nhựa': 1 }],
-  ['Nước cam ép', 'Nước ép', 40000, 2, { 'Cam': 3, 'Đường': 10, 'Đá viên': 100, 'Ly nhựa': 1 }],
-  ['Chanh tươi', 'Nước ép', 25000, 1, { 'Chanh': 1.5, 'Đường': 25, 'Đá viên': 150, 'Ly nhựa': 1 }],
-  ['Bánh croissant', 'Bánh', 30000, 3, { 'Bánh croissant': 1 }],
-  ['Bánh tiramisu', 'Bánh', 40000, 2, { 'Bánh tiramisu': 1 }],
-  ['Bánh mì que', 'Bánh', 15000, 0.8, { 'Bánh mì que': 1 }],
-];
+const { PRODUCTS } = require('./sampleProducts');
 
 const EMPLOYEES = [
   ['Nguyễn Văn Quản Trị', 'admin', 'admin123', 'admin', '0900000001', 0],
@@ -118,8 +97,8 @@ function seed({ days = DAYS, seedValue = 20261127 } = {}) {
       ing[name] = { id, unit, cost, min, stock: 0, real: 0, daily: 0 };
     }
 
-    const prods = PRODUCTS.map(([name, cat, price, weight, recipe]) => {
-      const id = Number(db.prepare('INSERT INTO products (name, category_id, price) VALUES (?, ?, ?)').run(name, catId[cat], price).lastInsertRowid);
+    const prods = PRODUCTS.map(([name, cat, price, weight, recipe, description]) => {
+      const id = Number(db.prepare('INSERT INTO products (name, category_id, price, description) VALUES (?, ?, ?, ?)').run(name, catId[cat], price, description).lastInsertRowid);
       let cost = 0;
       for (const [iname, q] of Object.entries(recipe)) {
         db.prepare('INSERT INTO recipes (product_id, ingredient_id, quantity) VALUES (?, ?, ?)').run(id, ing[iname].id, q);

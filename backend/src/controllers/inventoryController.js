@@ -2,12 +2,16 @@
 const { all, get, run, transaction } = require('../config/db');
 const { HttpError } = require('../middleware/errorHandler');
 
+const { can } = require('../../../shared/access');
+
 const r2 = (n) => Math.round(n * 1000) / 1000;
 
-exports.list = (_req, res) => {
-  res.json(all(`SELECT i.*, (SELECT COUNT(*) FROM recipes r WHERE r.ingredient_id = i.id) AS used_in,
+exports.list = (req, res) => {
+  const rows = all(`SELECT i.*, (SELECT COUNT(*) FROM recipes r WHERE r.ingredient_id = i.id) AS used_in,
                        CASE WHEN i.stock <= 0 THEN 'out' WHEN i.stock <= i.min_stock THEN 'low' ELSE 'ok' END AS level
-                FROM ingredients i ORDER BY i.name`));
+                FROM ingredients i ORDER BY i.name`);
+  res.json(can(req.user.role, 'manage') ? rows : rows.map(({ id, name, unit, stock, min_stock, level }) =>
+    ({ id, name, unit, stock, min_stock, level })));
 };
 
 function validate(b) {
@@ -84,7 +88,8 @@ exports.waste = (req, res) => {
   if (!ing) throw new HttpError(404, 'Không tìm thấy nguyên liệu');
   if (!(qty > 0)) throw new HttpError(400, 'Số lượng hủy phải lớn hơn 0');
   transaction((conn) => {
-    conn.prepare('UPDATE ingredients SET stock = stock - ? WHERE id = ?').run(qty, ing.id);
+    const changed = conn.prepare('UPDATE ingredients SET stock=stock-? WHERE id=? AND stock>=?').run(qty, ing.id, qty);
+    if (!changed.changes) throw new HttpError(409, 'Số lượng hủy vượt tồn kho hiện tại');
     conn.prepare("INSERT INTO inventory_transactions (ingredient_id, type, quantity, unit_cost, employee_id, note) VALUES (?, 'waste', ?, ?, ?, ?)")
       .run(ing.id, -qty, ing.cost_per_unit, req.user.id, note || 'Hủy hàng hỏng');
   });

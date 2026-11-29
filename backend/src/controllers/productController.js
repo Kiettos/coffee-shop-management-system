@@ -3,6 +3,10 @@ const { all, get, run, transaction } = require('../config/db');
 const { HttpError } = require('../middleware/errorHandler');
 const { productCostMap } = require('../services/costService');
 
+const { menuPriceStamp } = require('../middleware/auth');
+
+const { can } = require('../../../shared/access');
+
 function withDetails(products) {
   const costs = productCostMap();
   const recipes = all(`SELECT r.product_id, r.ingredient_id, r.quantity, i.name, i.unit, i.stock, i.cost_per_unit
@@ -12,7 +16,7 @@ function withDetails(products) {
     // số ly tối đa làm được với tồn kho hiện tại
     const canMake = recipe.length ? Math.floor(Math.min(...recipe.map((r) => r.stock / r.quantity))) : null;
     const cost = costs.get(p.id) || 0;
-    return { ...p, cost: Math.round(cost), margin: p.price ? Math.round(((p.price - cost) / p.price) * 1000) / 10 : 0,
+    return { ...p, price_stamp: menuPriceStamp(p.id, p.price), cost: Math.round(cost), margin: p.price ? Math.round(((p.price - cost) / p.price) * 1000) / 10 : 0,
       recipe, can_make: canMake === null ? null : Math.max(canMake, 0) };
   });
 }
@@ -46,10 +50,13 @@ exports.deleteCategory = (req, res) => {
 };
 
 exports.listProducts = (req, res) => {
-  const onlyActive = req.query.active === '1';
+  const manage = can(req.user.role, 'manage');
+  const onlyActive = !manage || req.query.active === '1';
   const rows = all(`SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id = p.category_id
                     ${onlyActive ? 'WHERE p.active = 1' : ''} ORDER BY c.sort, p.name`);
-  res.json(withDetails(rows));
+  const menu = withDetails(rows);
+  res.json(manage ? menu : menu.map(({ id, name, price, category, category_id, can_make, price_stamp }) =>
+    ({ id, name, price, category, category_id, can_make, price_stamp })));
 };
 
 function validateProduct(body) {
@@ -63,7 +70,9 @@ function validateProduct(body) {
     if (!get('SELECT 1 FROM ingredients WHERE id = ?', r.ingredient_id)) throw new HttpError(400, 'Nguyên liệu trong công thức không hợp lệ');
     if (!(Number(r.quantity) > 0)) throw new HttpError(400, 'Định lượng nguyên liệu phải lớn hơn 0');
   }
-  return { name, price, category_id: Number(body.category_id), active: body.active === undefined ? 1 : (body.active ? 1 : 0), recipe };
+  const description = String(body.description ?? '').trim();
+  if (description.length > 500) throw new HttpError(400, 'Mô tả món tối đa 500 ký tự');
+  return { name, description, price, category_id: Number(body.category_id), active: body.active === undefined ? 1 : (body.active ? 1 : 0), recipe };
 }
 
 function saveRecipe(conn, productId, recipe) {
@@ -76,7 +85,7 @@ function saveRecipe(conn, productId, recipe) {
 exports.createProduct = (req, res) => {
   const p = validateProduct(req.body || {});
   const id = transaction((conn) => {
-    const r = conn.prepare('INSERT INTO products (name, category_id, price, active) VALUES (?, ?, ?, ?)').run(p.name, p.category_id, p.price, p.active);
+    const r = conn.prepare('INSERT INTO products (name, category_id, price, active, description) VALUES (?, ?, ?, ?, ?)').run(p.name, p.category_id, p.price, p.active, p.description);
     const pid = Number(r.lastInsertRowid);
     saveRecipe(conn, pid, p.recipe);
     return pid;
@@ -89,7 +98,7 @@ exports.updateProduct = (req, res) => {
   if (!cur) throw new HttpError(404, 'Không tìm thấy món');
   const p = validateProduct({ ...cur, ...req.body });
   transaction((conn) => {
-    conn.prepare('UPDATE products SET name=?, category_id=?, price=?, active=? WHERE id=?').run(p.name, p.category_id, p.price, p.active, cur.id);
+    conn.prepare('UPDATE products SET name=?, category_id=?, price=?, active=?, description=? WHERE id=?').run(p.name, p.category_id, p.price, p.active, p.description, cur.id);
     if (Array.isArray(req.body.recipe)) saveRecipe(conn, cur.id, p.recipe);
   });
   res.json(withDetails([get('SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id=p.category_id WHERE p.id=?', cur.id)])[0]);

@@ -36,7 +36,7 @@ exports.changePassword = (req, res) => {
   const { old_password, new_password } = req.body || {};
   const emp = NhanVien.findByUsername(NhanVien.findById(req.user.id).username);
   if (!NhanVien.verifyPassword(old_password, emp.password_hash)) throw new HttpError(400, 'Mật khẩu cũ không đúng');
-  if (!new_password || String(new_password).length < 6) throw new HttpError(400, 'Mật khẩu mới phải có ít nhất 6 ký tự');
-  NhanVien.update(emp.id, { password: new_password });
-  res.json({ ok: true });
+  if (typeof new_password !== 'string' || new_password.length < 6) throw new HttpError(400, 'Mật khẩu mới phải có ít nhất 6 ký tự');
+  const user = NhanVien.update(emp.id, { password: new_password });
+  res.json({ ok: true, token: signToken(user), user });
 };

@@ -4,12 +4,8 @@
 const crypto = require('crypto');
 const { all, get, run } = require('../config/db');
 
-const ROLES = {
-  admin: 'Quản trị',
-  manager: 'Quản lý',
-  cashier: 'Thu ngân',
-  barista: 'Pha chế',
-};
+const { profiles } = require('../../../shared/access');
+const ROLES = Object.fromEntries(Object.entries(profiles).map(([key, profile]) => [key, profile.label]));
 
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
@@ -57,15 +53,18 @@ const NhanVien = {
   update(id, { full_name, role, phone, hourly_wage, active, password }) {
     const cur = get('SELECT * FROM employees WHERE id = ?', id);
     if (!cur) return null;
+    const nextActive = active === undefined ? cur.active : Number(Boolean(active));
+    const invalidate = password || nextActive !== cur.active || (role !== undefined && role !== cur.role);
     run(
-      `UPDATE employees SET full_name = ?, role = ?, phone = ?, hourly_wage = ?, active = ?, password_hash = ?
+      `UPDATE employees SET full_name = ?, role = ?, phone = ?, hourly_wage = ?, active = ?, password_hash = ?, session_version = session_version + ?
        WHERE id = ?`,
       full_name ?? cur.full_name,
       role ?? cur.role,
       phone ?? cur.phone,
       hourly_wage ?? cur.hourly_wage,
-      active === undefined ? cur.active : (active ? 1 : 0),
+      nextActive,
       password ? hashPassword(password) : cur.password_hash,
+      invalidate ? 1 : 0,
       id,
     );
     return NhanVien.findById(id);

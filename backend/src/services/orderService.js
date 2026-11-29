@@ -11,6 +11,8 @@ const { productCostMap } = require('./costService');
 const { getSettings } = require('./settingsService');
 const { fmtDateTime } = require('../utils/date');
 
+const { menuPriceStamp } = require('../middleware/auth');
+
 const round = (n) => Math.round(n * 100) / 100;
 
 function nextOrderCode(conn, createdAt) {
@@ -29,8 +31,12 @@ function normalizeItems(items) {
     const pid = Number(it.product_id);
     const qty = Math.floor(Number(it.quantity));
     if (!pid || !(qty > 0)) throw new HttpError(400, 'Món hoặc số lượng không hợp lệ');
-    const key = `${pid}|${it.note || ''}`;
-    const cur = merged.get(key) || { product_id: pid, quantity: 0, note: it.note || null };
+    const price = it.unit_price;
+    if (price !== undefined && (!Number.isFinite(price) || price < 0)) {
+      throw new HttpError(400, 'Đơn giá đã thu không hợp lệ');
+    }
+    const key = JSON.stringify([pid, it.note || '', price]);
+    const cur = merged.get(key) || { product_id: pid, quantity: 0, price, stamp: it.price_stamp, note: it.note || null };
     cur.quantity += qty;
     merged.set(key, cur);
   }
@@ -66,13 +72,19 @@ function createOrder({ items, employeeId, tableNo, note, discount = 0, clientUui
       const p = conn.prepare('SELECT id, name, price, active FROM products WHERE id = ?').get(l.product_id);
       if (!p) throw new HttpError(404, `Không tìm thấy món #${l.product_id}`);
       if (!p.active && !offline) throw new HttpError(409, `Món "${p.name}" đã ngừng bán`);
+      if (l.price !== undefined && l.price !== p.price) {
+        if (!offline) throw new HttpError(409, 'Giá món đã thay đổi. Vui lòng xác nhận lại tổng tiền.', { code: 'PRICE_CHANGED' });
+        if (l.stamp !== menuPriceStamp(p.id, l.price)) throw new HttpError(409, 'Không xác nhận được đơn giá đã lưu của ' + p.name);
+      }
       products.set(p.id, p);
     }
 
     // 2. Tính nguyên liệu cần dùng theo công thức
     const need = new Map(); // ingredient_id -> {qty, products:Set}
+    const recipes = new Map();
     for (const l of lines) {
       const recipe = conn.prepare('SELECT ingredient_id, quantity FROM recipes WHERE product_id = ?').all(l.product_id);
+      recipes.set(l.product_id, recipe);
       for (const r of recipe) {
         const cur = need.get(r.ingredient_id) || { qty: 0, products: new Set() };
         cur.qty += r.quantity * l.quantity;
@@ -104,7 +116,7 @@ function createOrder({ items, employeeId, tableNo, note, discount = 0, clientUui
     }
 
     // 4. Ghi đơn
-    const subtotal = lines.reduce((s, l) => s + products.get(l.product_id).price * l.quantity, 0);
+    const subtotal = lines.reduce((s, l) => s + (l.price ?? products.get(l.product_id).price) * l.quantity, 0);
     const disc = Math.min(Math.max(Number(discount) || 0, 0), subtotal);
     const costTotal = lines.reduce((s, l) => s + (costs.get(l.product_id) || 0) * l.quantity, 0);
     const code = nextOrderCode(conn, created);
@@ -122,9 +134,16 @@ function createOrder({ items, employeeId, tableNo, note, discount = 0, clientUui
 
     const insItem = conn.prepare(`INSERT INTO order_items (order_id, product_id, product_name, quantity, unit_price, unit_cost, note)
                                   VALUES (?, ?, ?, ?, ?, ?, ?)`);
+    const saveUsage = conn.prepare('INSERT INTO order_item_usage (item_id, ingredients) VALUES (?, ?)');
     for (const l of lines) {
       const p = products.get(l.product_id);
-      insItem.run(orderId, p.id, p.name, l.quantity, p.price, round(costs.get(p.id) || 0), l.note);
+      const item = insItem.run(orderId, p.id, p.name, l.quantity, l.price ?? p.price, round(costs.get(p.id) || 0), l.note);
+      const usage = recipes.get(p.id).map(r => ({
+        ingredient_id: r.ingredient_id,
+        quantity: r.quantity * l.quantity,
+        unit_cost: ingInfo.get(r.ingredient_id).cost_per_unit,
+      }));
+      saveUsage.run(item.lastInsertRowid, JSON.stringify(usage));
     }
 
     // 5. Trừ kho theo công thức (tiêu hao lý thuyết)
@@ -136,6 +155,7 @@ function createOrder({ items, employeeId, tableNo, note, discount = 0, clientUui
       upd.run(n.qty, ingId);
     }
 
+    if (!offline) conn.prepare('INSERT INTO preparation_tickets (order_id) VALUES (?)').run(orderId);
     if (paid) {
       conn.prepare("INSERT INTO payments (order_id, method, amount, status, message, created_at) VALUES (?, ?, ?, 'success', ?, ?)")
         .run(orderId, paymentMethod, round(subtotal - disc), offline ? 'Thanh toán khi offline' : null, created);
@@ -226,10 +246,10 @@ function cancelItem(orderId, itemId, { reason, restock = true, employeeId }) {
   transaction((conn) => {
     conn.prepare("UPDATE order_items SET status = 'cancelled', cancel_reason = ? WHERE id = ?").run(reason || 'Khách đổi ý', itemId);
     reverseConsumption(conn, orderId, [item], restock, employeeId, `Hủy món ${item.product_name} - đơn ${order.code}`);
-    const t = conn.prepare(`SELECT COALESCE(SUM(quantity*unit_price),0) AS sub, COALESCE(SUM(quantity*unit_cost),0) AS cost
+    const t = conn.prepare(`SELECT COUNT(*) AS item_count, COALESCE(SUM(quantity*unit_price),0) AS sub, COALESCE(SUM(quantity*unit_cost),0) AS cost
                             FROM order_items WHERE order_id = ? AND status = 'ok'`).get(orderId);
     const disc = Math.min(order.discount, t.sub);
-    if (t.sub === 0) {
+    if (t.item_count === 0) {
       conn.prepare("UPDATE orders SET status='cancelled', subtotal=0, discount=0, total=0, cost_total=0, cancel_reason=? WHERE id=?")
         .run('Tất cả món bị hủy', orderId);
     } else {
@@ -241,18 +261,35 @@ function cancelItem(orderId, itemId, { reason, restock = true, employeeId }) {
 }
 
 function reverseConsumption(conn, orderId, items, restock, employeeId, note) {
-  if (!restock) return; // nguyên liệu đã dùng -> giữ nguyên tiêu hao (được tính là hao hụt do hủy)
-  const ins = conn.prepare(`INSERT INTO inventory_transactions (ingredient_id, type, quantity, unit_cost, order_id, employee_id, note)
-                            VALUES (?, 'return', ?, ?, ?, ?, ?)`);
-  const upd = conn.prepare('UPDATE ingredients SET stock = stock + ? WHERE id = ?');
-  for (const it of items) {
-    const recipe = conn.prepare(`SELECT r.ingredient_id, r.quantity, i.cost_per_unit FROM recipes r
-                                 JOIN ingredients i ON i.id = r.ingredient_id WHERE r.product_id = ?`).all(it.product_id);
-    for (const r of recipe) {
-      const q = r.quantity * it.quantity;
-      ins.run(r.ingredient_id, q, r.cost_per_unit, orderId, employeeId || null, note);
-      upd.run(q, r.ingredient_id);
+  const loadUsage = conn.prepare('SELECT ingredients FROM order_item_usage WHERE item_id = ?');
+  const balance = conn.prepare(`SELECT ingredient_id, -SUM(quantity) AS quantity,
+         SUM(quantity * unit_cost) / SUM(quantity) AS unit_cost
+    FROM inventory_transactions WHERE order_id=? AND type IN ('consume','return')
+    GROUP BY ingredient_id HAVING SUM(quantity) < -0.000001`);
+  const movement = conn.prepare(`INSERT INTO inventory_transactions
+    (ingredient_id, type, quantity, unit_cost, order_id, employee_id, note) VALUES (?, ?, ?, ?, ?, ?, ?)`);
+  const stock = conn.prepare('UPDATE ingredients SET stock = stock + ? WHERE id = ?');
+  function reverse(rows) {
+    for (const r of rows) {
+      movement.run(r.ingredient_id, 'return', r.quantity, r.unit_cost, orderId, employeeId, note);
+      if (restock) stock.run(r.quantity, r.ingredient_id);
+      else movement.run(r.ingredient_id, 'waste', -r.quantity, r.unit_cost, orderId, employeeId, note);
     }
+  }
+  for (const item of items) {
+    const saved = loadUsage.get(item.id);
+    if (saved) { reverse(JSON.parse(saved.ingredients)); continue; }
+    // Đơn cũ chỉ lưu tổng xuất theo nguyên liệu. Khi hủy hết, hoàn theo sổ kho.
+    const remaining = balance.all(orderId);
+    const active = conn.prepare("SELECT COUNT(*) AS n FROM order_items WHERE order_id=? AND status='ok'").get(orderId).n;
+    if (!active) { reverse(remaining); break; }
+    const recipe = conn.prepare('SELECT ingredient_id, quantity FROM recipes WHERE product_id=?').all(item.product_id);
+    const partial = [];
+    for (const line of recipe) {
+      const entry = remaining.find(r => r.ingredient_id === line.ingredient_id);
+      if (entry) partial.push({ ...entry, quantity: Math.min(entry.quantity, line.quantity * item.quantity) });
+    }
+    reverse(partial);
   }
 }
 

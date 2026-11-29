@@ -1,6 +1,8 @@
 /** Tạo file docs/TestCase.xlsx - danh sách test case của hệ thống. Chạy: node scripts/make-testcases.js */
 const path = require('path');
 const ExcelJS = require('exceljs');
+const fs = require('node:fs/promises');
+const { run } = require('node:test');
 
 const CASES = [
   // [Mã, Chức năng, Kịch bản, Các bước, Kết quả mong đợi, Kiểm thử tự động]
@@ -34,26 +36,66 @@ const CASES = [
   ['TC28', 'Nâng cao', 'Dự báo ngày hết hàng', 'Mở Dự báo & AI', 'Liệt kê NL theo số ngày còn đủ, ngày hết dự kiến, gợi ý nhập', 'api.test.js'],
   ['TC29', 'Nâng cao', 'Dự báo nguồn cung bằng AI', 'Dán tin "Giá cà phê tăng mạnh do hạn hán" → Phân tích', 'Nhóm Cà phê xu hướng tăng; khuyến nghị nhập sớm', 'api.test.js'],
   ['TC30', 'Nâng cao', 'Heatmap giờ cao điểm, tỷ lệ hủy/hết NL', 'Tab Phân tích nâng cao', 'Heatmap 7 thứ × 18 giờ, chỉ ra giờ cao điểm; bảng tỷ lệ hủy & hết NL', 'api.test.js'],
-  ['TC31', 'Đa nền tảng', 'Giao diện điện thoại / tablet', 'Mở trên điện thoại (cùng Wi-Fi) hoặc thu nhỏ trình duyệt', 'Menu thu gọn, giỏ hàng dạng ngăn kéo dưới; cài được như ứng dụng (PWA)', 'Kiểm thử trình duyệt'],
+  ['TC31', 'Đa nền tảng', 'Màn hình điện thoại', 'Mở Chrome ở khung nhìn 390 × 844; vào quầy và mở giỏ', 'Menu thu gọn, giỏ hàng mở được từ cạnh dưới màn hình', 'Trình duyệt'],
+  ['TC32', 'Trang khách', 'Xem chi tiết và lưu món', 'Tìm ca phe sua da, mở chi tiết, bấm Lưu món, tải lại rồi lọc Đã lưu', 'Còn đúng món đã lưu trên trình duyệt; tên, giá và trạng thái khớp thực đơn', 'Trình duyệt'],
+  ['TC33', 'Bàn phục vụ', 'Chuyển bàn có đơn chờ', 'Lưu đơn tại bàn A; từ Chi tiết chọn Chuyển bàn sang B; mở lại Bàn phục vụ', 'Bàn B có hóa đơn mở; đơn giữ nguyên món và mã', 'api.test.js + trình duyệt'],
+  ['TC34', 'Pha chế', 'Bàn giao giữa hai vai trò', 'Thu ngân tạo đơn, pha chế bấm Bắt đầu pha rồi Pha xong, thu ngân xác nhận Đã giao khách', 'Phiếu chuyển qua ba cột và rời hàng đợi; đơn chờ vẫn cần thanh toán', 'api.test.js + trình duyệt'],
+  ['TC35', 'Đơn chờ', 'Nhiều hơn 50 đơn chờ', 'Tạo 51 đơn chưa thanh toán trên dữ liệu thử; mở Đơn chờ, đến trang cuối và thu tiền đơn cũ nhất', 'Bộ đếm bao quát tất cả các trang; đơn cũ thu được, tổng giảm một', 'api.test.js + trình duyệt'],
+  ['TC36', 'Mất mạng', 'Đổi giá trước khi máy thu ngân kết nối lại', 'Thu tiền offline; quản lý đổi giá; kết nối lại và tra đơn', 'Doanh thu và thanh toán theo giá đã thu; gửi lại không tạo thêm đơn', 'api.test.js'],
+  ['TC37', 'Kho', 'Đổi công thức rồi hủy món', 'Lưu đơn, đổi định lượng và hủy đơn gốc có hoàn kho', 'Hoàn đúng lượng đã xuất tại thời điểm tạo đơn', 'api.test.js'],
+  ['TC38', 'Nhân viên', 'Phiên cũ sau khi đổi quyền hoặc khóa tài khoản', 'Quản lý đổi vai trò của nhân viên; thử tiếp tục ca và đăng nhập lại', 'Máy chủ yêu cầu đăng nhập lại; phiên mới nhận quyền hiện tại', 'api.test.js'],
+  ['TC39', 'Báo cáo', 'Đối chiếu chiết khấu', 'Bán một món có giảm giá; đối chiếu doanh thu tổng, theo món và theo danh mục', 'Ba mức tăng doanh thu bằng số tiền thực thu', 'api.test.js'],
+  ['TC40', 'Đồng bộ', 'Thêm đơn trong khi đang đồng bộ', 'Kiểm thử hàng đợi có hai đơn; trả xác nhận chỉ cho lô đã gửi', 'Đơn mới chưa xác nhận vẫn còn, được giữ riêng cho thu ngân', 'offline.test.js'],
 ];
 
-(async () => {
-  const wb = new ExcelJS.Workbook();
-  const ws = wb.addWorksheet('Test case');
-  ws.columns = [
-    { header: 'Mã', width: 7 }, { header: 'Chức năng', width: 24 }, { header: 'Kịch bản', width: 32 },
-    { header: 'Các bước thực hiện', width: 48 }, { header: 'Kết quả mong đợi', width: 58 },
-    { header: 'Kiểm thử tự động', width: 22 }, { header: 'Kết quả thực tế', width: 16 }, { header: 'Ghi chú', width: 20 },
-  ];
-  CASES.forEach((c) => ws.addRow([...c, 'Đạt', '']));
-  ws.getRow(1).eachCell((cell) => {
+function formatSheet(sheet, headerRow, lastColumn) {
+  const header = sheet.getRow(headerRow);
+  header.eachCell(cell => {
     cell.font = { bold: true, color: { argb: 'FFFFFFFF' } };
-    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF6F4E37' } };
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF315741' } };
   });
-  ws.eachRow((row) => { row.alignment = { wrapText: true, vertical: 'top' }; });
-  ws.views = [{ state: 'frozen', ySplit: 1 }];
-  ws.autoFilter = 'A1:H1';
+  sheet.eachRow(row => { row.alignment = { wrapText: true, vertical: 'middle' }; });
+  sheet.views = [{ state: 'frozen', ySplit: headerRow }];
+  sheet.autoFilter = `A${headerRow}:${lastColumn}${sheet.rowCount}`;
+}
+
+async function main() {
+  const wb = new ExcelJS.Workbook();
+  const plan = wb.addWorksheet('Kịch bản');
+  plan.columns = [
+    { header: 'Mã', width: 9 }, { header: 'Chức năng', width: 24 }, { header: 'Kịch bản', width: 34 },
+    { header: 'Các bước thực hiện', width: 58 }, { header: 'Kết quả mong đợi', width: 58 },
+    { header: 'Kiểm tra liên quan', width: 25 },
+  ];
+  for (const entry of CASES) plan.addRow(entry).height = 57;
+  formatSheet(plan, 1, 'F');
+
+  const results = wb.addWorksheet('Lần chạy tự động');
+  results.columns = [22, 68, 16, 18, 56].map(width => ({ width }));
+  const started = new Date();
+  results.addRow(['Thời điểm chạy', started.toISOString(), 'Node.js', process.version]);
+  results.addRow(['Môi trường', 'SQLite trong bộ nhớ, máy chủ HTTP tạm']);
+  results.addRow(['Tệp', 'Bài kiểm thử', 'Kết quả', 'Thời gian (ms)', 'Chi tiết khi lỗi']);
+  const dir = path.resolve(__dirname, '..', 'test');
+  const files = (await fs.readdir(dir)).filter(f => f.endsWith('.test.js')).sort().map(f => path.join(dir, f));
+  let passed = 0, failed = 0, skipped = 0;
+  for await (const event of run({ files })) {
+    if (!['test:pass', 'test:fail'].includes(event.type)) continue;
+    const { name, file, details, skip, todo } = event.data;
+    let verdict = 'Đạt';
+    if (skip || todo) { verdict = 'Bỏ qua'; skipped++; }
+    else if (event.type === 'test:fail') { verdict = 'Lỗi'; failed++; }
+    else passed++;
+    results.addRow([file ? path.basename(file) : '', name, verdict, details?.duration_ms, details?.error?.message || '']).height = 34;
+  }
+  if (passed + failed + skipped === 0) throw Error('Không nhận được kết quả từ bộ kiểm thử');
+  formatSheet(results, 3, 'E');
+  results.getColumn(4).numFmt = '0.00';
   const out = path.resolve(__dirname, '..', '..', 'docs', 'TestCase.xlsx');
-  await wb.xlsx.writeFile(out);
-  console.log('Đã tạo', out, `(${CASES.length} test case)`);
-})();
+  const temp = out + '.' + process.pid + '.tmp';
+  try { await wb.xlsx.writeFile(temp); await fs.rename(temp, out); }
+  finally { await fs.rm(temp, { force: true }); }
+  console.log(`${CASES.length} kịch bản. Tự động: ${passed} đạt, ${failed} lỗi, ${skipped} bỏ qua. ${out}`);
+  if (failed) process.exitCode = 1;
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });
