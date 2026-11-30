@@ -44,10 +44,11 @@ test('đăng nhập sai bị từ chối, thiếu token bị chặn', async () =
   assert.equal((await call('GET', '/api/products', null, null)).status, 401);
 });
 
-test('phân quyền: thu ngân không xem được báo cáo / nhân viên', async () => {
+test('phân quyền: thu ngân không xem được báo cáo / nhân viên và không được hủy nguyên liệu', async () => {
   assert.equal((await call('GET', '/api/reports/summary', null, 'cashier')).status, 403);
   assert.equal((await call('GET', '/api/employees', null, 'cashier')).status, 403);
   assert.equal((await call('POST', '/api/orders', { items: [] }, 'barista')).status, 403);
+  assert.equal((await call('POST', '/api/inventory/waste', { ingredient_id: 1, quantity: 10 }, 'cashier')).status, 403, 'thu ngân không có quyền hủy nguyên liệu');
 });
 
 test('tạo đơn trừ kho theo công thức, thanh toán tiền mặt', async () => {
@@ -107,6 +108,21 @@ test('hủy món / hủy đơn hoàn nguyên liệu về kho, không hoàn 2 l�
   const c2 = await call('POST', `/api/orders/${o.id}/cancel`, { reason: 'Khách bỏ về' }, 'cashier');
   assert.equal(c2.data.status, 'cancelled');
   assert.equal(stockOf('Ly nhựa'), before, 'hoàn đủ, không dư');
+});
+
+test('quản lý có quyền hủy đơn đã thanh toán, thu ngân bị chặn', async () => {
+  const p = productByName('Cà phê đen đá');
+  const o = (await call('POST', '/api/orders', { items: [{ product_id: p.id, quantity: 1 }] }, 'cashier')).data;
+  await call('POST', `/api/orders/${o.id}/pay`, { method: 'cash', received: 50000 }, 'cashier');
+  
+  // Thu ngân không được hủy đơn đã thanh toán
+  const cashierCancel = await call('POST', `/api/orders/${o.id}/cancel`, { reason: 'Khách đòi hủy' }, 'cashier');
+  assert.equal(cashierCancel.status, 403);
+
+  // Quản lý có quyền hủy đơn đã thanh toán
+  const managerCancel = await call('POST', `/api/orders/${o.id}/cancel`, { reason: 'Khách đòi hủy' }, 'manager');
+  assert.equal(managerCancel.status, 200);
+  assert.equal(managerCancel.data.status, 'cancelled');
 });
 
 test('đồng bộ đơn offline: tạo đơn đã thanh toán, gửi lại không bị trùng', async () => {
