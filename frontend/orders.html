@@ -11,20 +11,46 @@
 </head>
 <body>
   <div id="page" class="hidden">
-    <div class="filters">
-      <input type="search" id="q" placeholder="🔍 Mã đơn / số bàn" style="width:200px">
-      <select id="status" style="width:auto">
-        <option value="">Tất cả trạng thái</option>
-        <option value="pending">Chờ thanh toán</option>
-        <option value="paid">Đã thanh toán</option>
-        <option value="cancelled">Đã hủy</option>
-      </select>
-      <input type="date" id="from" aria-label="Từ ngày">
-      <input type="date" id="to" aria-label="Đến ngày">
-      <button id="btn-reload">🔄 Tải lại</button>
+    <div class="tabs" id="order-tabs" style="margin-bottom:16px">
+      <button class="active" data-tab="active">📋 Đơn hàng đang hoạt động</button>
+      <button data-tab="cancelled">🗑️ Đơn đã hủy <span id="cancelled-badge" class="badge neutral" style="margin-left:4px">0</span></button>
     </div>
-    <div class="grid kpis" id="o-kpis" style="margin-bottom:16px"></div>
-    <div class="card"><div id="t-orders"></div></div>
+
+    <!-- Tab 1: Đơn hàng đang hoạt động -->
+    <div id="pane-active">
+      <div class="filters">
+        <input type="search" id="q" placeholder="🔍 Mã đơn / số bàn" style="width:200px">
+        <select id="status" style="width:auto">
+          <option value="">Tất cả (Chờ & Đã TT)</option>
+          <option value="pending">⏳ Chờ thanh toán</option>
+          <option value="paid">✔ Đã thanh toán</option>
+        </select>
+        <input type="date" id="from" aria-label="Từ ngày">
+        <input type="date" id="to" aria-label="Đến ngày">
+        <button id="btn-reload">🔄 Tải lại</button>
+      </div>
+      <div class="grid kpis" id="o-kpis" style="margin-bottom:16px"></div>
+      <div class="card"><div id="t-orders"></div></div>
+    </div>
+
+    <!-- Tab 2: Đơn đã hủy (phân loại theo thời gian ngày, có khôi phục & xóa vĩnh viễn) -->
+    <div id="pane-cancelled" class="hidden">
+      <div class="filters" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px">
+        <div class="row" style="gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="search" id="q-cancel" placeholder="🔍 Tìm đơn đã hủy..." style="width:200px">
+          <input type="date" id="from-cancel" aria-label="Từ ngày">
+          <input type="date" id="to-cancel" aria-label="Đến ngày">
+          <button id="btn-reload-cancel">🔄 Tải lại</button>
+        </div>
+        <div id="trash-admin-actions">
+          <button class="btn-danger" id="btn-empty-trash" style="white-space:nowrap">🗑 Xóa tất cả đơn đã hủy</button>
+        </div>
+      </div>
+      <div id="trash-notice" class="small muted" style="margin-bottom:14px;padding:10px 14px;background:#fef3c7;color:#92400e;border-radius:6px;border-left:4px solid #f59e0b">
+        💡 <b>Quy định phân quyền:</b> Quản lý có thể xem và <b>Khôi phục</b> lại đơn hàng đã hủy về danh sách hoạt động. Quyền <b>Xóa vĩnh viễn</b> chỉ dành riêng cho Quản trị viên (Admin).
+      </div>
+      <div id="t-cancelled-orders"></div>
+    </div>
   </div>
   <script src="/js/api.js"></script>
   <script src="/js/layout.js"></script>

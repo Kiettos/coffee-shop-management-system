@@ -103,3 +103,21 @@ exports.cancelItem = (req, res) => {
   const b = req.body || {};
   res.json(svc.cancelItem(Number(req.params.id), Number(req.params.itemId), { reason: b.reason, restock: b.restock !== false, employeeId: req.user.id }));
 };
+
+exports.restore = (req, res) => {
+  res.json(svc.restoreOrder(Number(req.params.id), { employeeId: req.user.id }));
+};
+
+exports.deletePermanent = (req, res) => {
+  if (req.user.role !== 'admin') {
+    throw new HttpError(403, 'Chỉ quản trị viên (Admin) mới có quyền xóa vĩnh viễn đơn hàng');
+  }
+  res.json(svc.deletePermanently(Number(req.params.id)));
+};
+
+exports.deleteAllCancelled = (req, res) => {
+  if (req.user.role !== 'admin') {
+    throw new HttpError(403, 'Chỉ quản trị viên (Admin) mới có quyền xóa vĩnh viễn tất cả đơn hàng đã hủy');
+  }
+  res.json(svc.deleteAllCancelled());
+};

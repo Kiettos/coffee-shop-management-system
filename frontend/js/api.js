@@ -78,6 +78,7 @@
     post: (u, b, o) => Api.request('POST', u, b ?? {}, o),
     put: (u, b, o) => Api.request('PUT', u, b ?? {}, o),
     del: (u, o) => Api.request('DELETE', u, undefined, o),
+    delete: (u, o) => Api.request('DELETE', u, undefined, o),
 
     /** Tải file có xác thực (Excel/PDF) */
     async download(url, filename) {

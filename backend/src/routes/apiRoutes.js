@@ -57,6 +57,9 @@ router.get('/orders/:id/qr', SELL, wrap(order.qr));
 router.post('/orders/:id/pay', SELL, wrap(order.pay));
 router.post('/orders/:id/cancel', wrap(order.cancel));
 router.post('/orders/:id/items/:itemId/cancel', wrap(order.cancelItem));
+router.post('/orders/:id/restore', MANAGE, wrap(order.restore));
+router.delete('/orders/cancelled/all', requireRole('admin'), wrap(order.deleteAllCancelled));
+router.delete('/orders/:id/permanent', requireRole('admin'), wrap(order.deletePermanent));
 
 // Báo cáo & phân tích
 router.get('/reports/:name', MANAGE, wrap(report.report));

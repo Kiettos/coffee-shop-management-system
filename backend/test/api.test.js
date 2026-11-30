@@ -123,6 +123,27 @@ test('quản lý có quyền hủy đơn đã thanh toán, thu ngân bị chặn
   const managerCancel = await call('POST', `/api/orders/${o.id}/cancel`, { reason: 'Khách đòi hủy' }, 'manager');
   assert.equal(managerCancel.status, 200);
   assert.equal(managerCancel.data.status, 'cancelled');
+
+  // Quản lý có quyền khôi phục (restore) lại đơn đã hủy
+  const managerRestore = await call('POST', `/api/orders/${o.id}/restore`, {}, 'manager');
+  assert.equal(managerRestore.status, 200);
+  assert.equal(managerRestore.data.status, 'paid');
+
+  // Hủy lại đơn để kiểm tra quyền xóa vĩnh viễn
+  await call('POST', `/api/orders/${o.id}/cancel`, { reason: 'Hủy lại' }, 'manager');
+
+  // Quản lý KHÔNG được xóa vĩnh viễn (chặn 403)
+  const managerDel = await call('DELETE', `/api/orders/${o.id}/permanent`, {}, 'manager');
+  assert.equal(managerDel.status, 403, 'quản lý không có quyền xóa vĩnh viễn');
+
+  // Chỉ Admin mới có quyền xóa vĩnh viễn đơn đã hủy (200 OK)
+  const adminDel = await call('DELETE', `/api/orders/${o.id}/permanent`, null, 'admin');
+  assert.equal(adminDel.status, 200);
+  assert.equal((await call('GET', `/api/orders/${o.id}`, null, 'admin')).status, 404, 'đơn đã bị xóa hoàn toàn');
+
+  // Test xóa tất cả đơn đã hủy: quản lý bị chặn 403, admin thành công 200
+  assert.equal((await call('DELETE', '/api/orders/cancelled/all', null, 'manager')).status, 403);
+  assert.equal((await call('DELETE', '/api/orders/cancelled/all', null, 'admin')).status, 200);
 });
 
 test('đồng bộ đơn offline: tạo đơn đã thanh toán, gửi lại không bị trùng', async () => {

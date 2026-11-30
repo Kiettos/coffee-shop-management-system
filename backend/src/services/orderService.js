@@ -256,4 +256,79 @@ function reverseConsumption(conn, orderId, items, restock, employeeId, note) {
   }
 }
 
-module.exports = { createOrder, recordStockout, getOrder, payOrder, cancelOrder, cancelItem };
+/** Khôi phục đơn hàng đã bị hủy về trạng thái ban đầu */
+function restoreOrder(id, { employeeId } = {}) {
+  const order = get('SELECT * FROM orders WHERE id = ?', id);
+  if (!order) throw new HttpError(404, 'Không tìm thấy đơn hàng');
+  if (order.status !== 'cancelled') throw new HttpError(400, 'Chỉ có thể khôi phục đơn đã bị hủy');
+
+  transaction((conn) => {
+    // 1. Trừ lại nguyên liệu kho theo công thức của các món
+    const items = conn.prepare("SELECT * FROM order_items WHERE order_id = ?").all(id);
+    const ins = conn.prepare(`INSERT INTO inventory_transactions (ingredient_id, type, quantity, unit_cost, order_id, employee_id, note)
+                              VALUES (?, 'consume', ?, ?, ?, ?, ?)`);
+    const upd = conn.prepare('UPDATE ingredients SET stock = stock - ? WHERE id = ?');
+    for (const it of items) {
+      const recipe = conn.prepare(`SELECT r.ingredient_id, r.quantity, i.cost_per_unit FROM recipes r
+                                   JOIN ingredients i ON i.id = r.ingredient_id WHERE r.product_id = ?`).all(it.product_id);
+      for (const r of recipe) {
+        const q = r.quantity * it.quantity;
+        ins.run(r.ingredient_id, -q, r.cost_per_unit, id, employeeId || null, `Khôi phục đơn ${order.code}`);
+        upd.run(q, r.ingredient_id);
+      }
+    }
+
+    // 2. Phục hồi trạng thái từng món
+    conn.prepare("UPDATE order_items SET status = 'ok', cancel_reason = NULL WHERE order_id = ?").run(id);
+
+    // 3. Phục hồi trạng thái đơn hàng: nếu đã thanh toán (có paid_at) thì là 'paid', ngược lại là 'pending'
+    const newStatus = order.paid_at ? 'paid' : 'pending';
+    conn.prepare("UPDATE orders SET status = ?, cancel_reason = NULL WHERE id = ?").run(newStatus, id);
+  });
+
+  return getOrder(id);
+}
+
+/** Xóa vĩnh viễn 1 đơn hàng (chỉ áp dụng cho đơn đã hủy, chỉ admin mới thực hiện) */
+function deletePermanently(id) {
+  const order = get('SELECT * FROM orders WHERE id = ?', id);
+  if (!order) throw new HttpError(404, 'Không tìm thấy đơn hàng');
+  if (order.status !== 'cancelled') throw new HttpError(400, 'Chỉ có thể xóa vĩnh viễn đơn đã hủy');
+
+  transaction((conn) => {
+    conn.prepare("UPDATE inventory_transactions SET order_id = NULL WHERE order_id = ?").run(id);
+    conn.prepare("DELETE FROM payments WHERE order_id = ?").run(id);
+    conn.prepare("DELETE FROM order_items WHERE order_id = ?").run(id);
+    conn.prepare("DELETE FROM orders WHERE id = ?").run(id);
+  });
+  return { ok: true, id };
+}
+
+/** Xóa vĩnh viễn tất cả đơn đã hủy */
+function deleteAllCancelled() {
+  const cancelledOrders = all("SELECT id FROM orders WHERE status = 'cancelled'");
+  if (!cancelledOrders.length) return { ok: true, deleted: 0 };
+
+  const ids = cancelledOrders.map((o) => o.id);
+  transaction((conn) => {
+    for (const id of ids) {
+      conn.prepare("UPDATE inventory_transactions SET order_id = NULL WHERE order_id = ?").run(id);
+      conn.prepare("DELETE FROM payments WHERE order_id = ?").run(id);
+      conn.prepare("DELETE FROM order_items WHERE order_id = ?").run(id);
+      conn.prepare("DELETE FROM orders WHERE id = ?").run(id);
+    }
+  });
+  return { ok: true, deleted: ids.length };
+}
+
+module.exports = {
+  createOrder,
+  recordStockout,
+  getOrder,
+  payOrder,
+  cancelOrder,
+  cancelItem,
+  restoreOrder,
+  deletePermanently,
+  deleteAllCancelled,
+};
