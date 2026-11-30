@@ -4,6 +4,7 @@
   const { esc, money, num, table, toast, modal, showError, confirmDialog } = UI;
   const $ = (s) => document.querySelector(s);
   const isManager = ['admin', 'manager'].includes(user.role);
+  const canWaste = ['admin', 'manager', 'barista'].includes(user.role); // Thu ngân không có quyền hủy nguyên liệu
   if (!isManager) document.querySelectorAll('[data-manager]').forEach((e) => e.classList.add('hidden'));
 
   const LEVEL = {
@@ -39,11 +40,13 @@
       { key: 'used_in', label: 'Dùng trong (món)', type: 'num' },
       { key: 'id', label: '', sort: false, cls: 'actions', render: (i) => `
         ${isManager ? `<button class="btn-sm btn-primary" data-imp="${i.id}">Nhập</button> ` : ''}
-        <button class="btn-sm" data-waste="${i.id}">Hủy hỏng</button>
+        ${canWaste ? `<button class="btn-sm" data-waste="${i.id}">Hủy hỏng</button>` : ''}
         ${isManager ? ` <button class="btn-sm" data-edit="${i.id}">Sửa</button>` : ''}` },
     ], rows);
     document.querySelectorAll('[data-imp]').forEach((b) => { b.onclick = () => importDialog(Number(b.dataset.imp)); });
-    document.querySelectorAll('[data-waste]').forEach((b) => { b.onclick = () => wasteDialog(items.find((i) => i.id === Number(b.dataset.waste))); });
+    if (canWaste) {
+      document.querySelectorAll('[data-waste]').forEach((b) => { b.onclick = () => wasteDialog(items.find((i) => i.id === Number(b.dataset.waste))); });
+    }
     document.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editDialog(items.find((i) => i.id === Number(b.dataset.edit))); });
   }
 

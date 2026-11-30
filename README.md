@@ -26,8 +26,8 @@ Lần chạy đầu hệ thống tự tạo CSDL `backend/data/coffee.db` kèm *
 | Vai trò | Tài khoản | Mật khẩu | Quyền |
 |---|---|---|---|
 | Quản trị | `admin` | `admin123` | Toàn quyền |
-| Quản lý | `quanly` | `quanly123` | Toàn quyền (trừ tạo tài khoản quản trị) |
-| Thu ngân | `thungan1`, `thungan2`, `thungan3` | `123456` | Bán hàng, đơn trong ngày, xem kho |
+| Quản lý | `quanly` | `quanly123` | Toàn quyền (hủy đơn mọi trạng thái, kho, nhân viên, sản phẩm, báo cáo...) |
+| Thu ngân | `thungan1`, `thungan2`, `thungan3` | `123456` | Bán hàng, đơn trong ngày, xem kho (không có quyền hủy nguyên liệu) |
 | Pha chế | `phache1` | `123456` | Xem đơn, hủy món, xem kho, báo hủy hàng hỏng |
 
 **Dùng trên điện thoại / tablet:** kết nối cùng Wi-Fi với máy chạy server, mở địa chỉ `http://<IP-máy-chủ>:3000`

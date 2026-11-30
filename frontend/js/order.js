@@ -340,10 +340,26 @@
         <tr><td>Thanh toán</td><td class="num">${order.payment_method === 'qr' ? 'Chuyển khoản QR' : 'Tiền mặt'}</td></tr>
         ${received ? `<tr><td>Khách đưa</td><td class="num">${money(received)}</td></tr><tr><td>Tiền thối</td><td class="num">${money(change)}</td></tr>` : ''}
         </table><hr><div class="c">Cảm ơn quý khách! Hẹn gặp lại ☕</div></div>`,
-      foot: '<button data-a="print">🖨 In hóa đơn</button><button class="btn-primary" data-a="new">Đơn mới</button>',
+      foot: `${['admin', 'manager'].includes(user.role) && !order.offline ? '<button class="btn-danger" data-a="cancel-order">Hủy đơn này</button>' : ''}
+        <button data-a="print">🖨 In hóa đơn</button><button class="btn-primary" data-a="new">Đơn mới</button>`,
     });
     m.$('[data-a=print]').onclick = () => window.print();
     m.$('[data-a=new]').onclick = m.close;
+    const cancelBtn = m.$('[data-a=cancel-order]');
+    if (cancelBtn) {
+      cancelBtn.onclick = async () => {
+        const reason = prompt('Lý do hủy đơn ' + order.code + '?', 'Khách đổi ý');
+        if (!reason) return;
+        try {
+          await Api.post(`/api/orders/${order.id}/cancel`, { reason, restock: true });
+          toast('Đã hủy đơn thành công, nguyên liệu đã hoàn kho', 'success');
+          m.close();
+          loadMenu();
+        } catch (e) {
+          showError(e);
+        }
+      };
+    }
   }
 
   /* ---------------- Sự kiện ---------------- */

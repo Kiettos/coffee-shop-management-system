@@ -12,9 +12,15 @@
   };
   const PM = { cash: '💵 Tiền mặt', qr: '📱 QR' };
 
-  $('#from').value = UI.today();
-  $('#to').value = UI.today();
-  if (!isManager) { $('#from').disabled = true; $('#to').disabled = true; }
+  if (isManager) {
+    $('#from').value = UI.dateAdd(UI.today(), -30);
+    $('#to').value = UI.today();
+  } else {
+    $('#from').value = UI.today();
+    $('#to').value = UI.today();
+    $('#from').disabled = true;
+    $('#to').disabled = true;
+  }
 
   let orders = [];
   async function load() {
@@ -41,15 +47,29 @@
       { key: 'payment_method', label: 'Thanh toán', render: (o) => PM[o.payment_method] || '—' },
       { key: 'status', label: 'Trạng thái', render: (o) => ST[o.status] },
       { key: 'employee_name', label: 'Thu ngân' },
-      { key: 'id', label: '', sort: false, cls: 'actions', render: (o) => `<button class="btn-sm" data-view="${o.id}">Chi tiết</button>` },
+      { key: 'id', label: '', sort: false, cls: 'actions', render: (o) => `
+        <button class="btn-sm" data-view="${o.id}">Chi tiết</button>
+        ${isManager && o.status !== 'cancelled' ? ` <button class="btn-sm btn-danger" data-cancel-order="${o.id}">Hủy đơn</button>` : ''}
+      ` },
     ], orders, { empty: 'Không có đơn hàng nào' });
     document.querySelectorAll('[data-view]').forEach((b) => { b.onclick = () => view(Number(b.dataset.view)); });
+    document.querySelectorAll('[data-cancel-order]').forEach((b) => {
+      b.onclick = () => {
+        const o = orders.find((x) => x.id === Number(b.dataset.cancelOrder));
+        if (!o) return;
+        cancelDialog(`Hủy đơn ${o.code}`, async (reason, restock) => {
+          await Api.post(`/api/orders/${o.id}/cancel`, { reason, restock });
+          toast('Đã hủy đơn thành công', 'success');
+          load();
+        }, o.status === 'paid');
+      };
+    });
   }
 
   async function view(id) {
     let o;
     try { o = await Api.get(`/api/orders/${id}`); } catch (e) { return showError(e); }
-    const canCancel = o.status === 'pending' || (o.status === 'paid' && isManager);
+    const canCancel = o.status !== 'cancelled' && (isManager || o.status === 'pending');
     const m = modal({
       title: `Đơn ${o.code}`, wide: true,
       body: `<div class="row" style="margin-bottom:10px">
@@ -85,21 +105,24 @@
     });
     const c = m.$('[data-a=cancel]');
     if (c) c.onclick = () => cancelDialog(`Hủy đơn ${o.code}`, async (reason, restock) => {
-      if (o.status === 'paid' && !(await confirmDialog('Đơn này đã thanh toán. Hủy đơn đồng nghĩa với hoàn tiền cho khách. Tiếp tục?', { danger: true, ok: 'Hủy & hoàn tiền' }))) return;
       await Api.post(`/api/orders/${o.id}/cancel`, { reason, restock });
-      toast('Đã hủy đơn', 'success'); m.close(); load();
-    });
+      toast('Đã hủy đơn thành công', 'success');
+      m.close();
+      load();
+    }, o.status === 'paid');
   }
 
-  function cancelDialog(title, action) {
+  function cancelDialog(title, action, isPaid = false) {
     const m = modal({
       title,
-      body: `<div class="field"><label for="reason">Lý do</label>
+      body: `
+        ${isPaid ? '<div style="background:#fee2e2;color:#991b1b;padding:10px 14px;border-radius:6px;font-weight:600;margin-bottom:14px;font-size:13px">⚠️ Lưu ý: Đơn hàng này đã thanh toán. Hủy đơn sẽ hoàn tiền lại cho khách và hoàn kho nguyên liệu.</div>' : ''}
+        <div class="field"><label for="reason">Lý do hủy</label>
         <select id="reason"><option>Khách đổi ý</option><option>Khách đợi lâu</option><option>Pha sai món</option><option>Nhập nhầm đơn</option><option>Hết nguyên liệu</option><option value="">Khác...</option></select></div>
-        <div class="field hidden" id="other-wrap"><input id="other" placeholder="Nhập lý do"></div>
-        <label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" id="restock" checked style="width:auto;min-height:auto">
+        <div class="field hidden" id="other-wrap"><input id="other" placeholder="Nhập lý do khác..."></div>
+        <label style="font-weight:400;display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="restock" checked style="width:auto;min-height:auto">
           Hoàn nguyên liệu về kho (bỏ chọn nếu món đã pha xong — sẽ tính vào hao hụt)</label>`,
-      foot: '<button data-a="no">Đóng</button><button class="btn-danger" data-a="ok">Xác nhận hủy</button>',
+      foot: `<button data-a="no">Đóng</button><button class="btn-danger" data-a="ok">${isPaid ? 'Xác nhận hủy & hoàn tiền' : 'Xác nhận hủy đơn'}</button>`,
     });
     m.$('#reason').onchange = () => {
       m.$('#other-wrap').classList.toggle('hidden', m.$('#reason').value !== '');
@@ -109,7 +132,12 @@
     m.$('[data-a=ok]').onclick = async () => {
       const reason = m.$('#reason').value || m.$('#other').value.trim();
       if (!reason) return toast('Vui lòng nhập lý do', 'warn');
-      try { await action(reason, m.$('#restock').checked); m.close(); } catch (e) { showError(e); }
+      try {
+        await action(reason, m.$('#restock').checked);
+        m.close();
+      } catch (e) {
+        showError(e);
+      }
     };
   }
 
