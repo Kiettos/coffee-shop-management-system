@@ -42,13 +42,25 @@ exports.reportClientError = (req, res) => {
   res.json({ ok: true });
 };
 
-exports.getSettings = (_req, res) => res.json({ ...getSettings(), ai_enabled: Boolean(process.env.ANTHROPIC_API_KEY) });
+const { can } = require('../../../shared/access');
+
+function visibleSettings(role) {
+  const { shop_name, shop_address, opening_hours, payment_fail_rate } = getSettings();
+  const settings = { shop_name, shop_address, opening_hours };
+  if (can(role, 'manage')) settings.ai_enabled = Boolean(process.env.ANTHROPIC_API_KEY);
+  if (can(role, 'configureSystem')) settings.payment_fail_rate = payment_fail_rate;
+  return settings;
+}
+exports.getSettings = (req, res) => res.json(visibleSettings(req.user.role));
 
 exports.updateSettings = (req, res) => {
   const b = req.body || {};
   if (b.payment_fail_rate !== undefined) {
+    if (!can(req.user.role, 'configureSystem')) throw new HttpError(403, 'Cấu hình kỹ thuật dành cho quản trị viên');
     const v = Number(b.payment_fail_rate);
     if (!(v >= 0 && v <= 1)) throw new HttpError(400, 'Tỷ lệ lỗi phải trong khoảng 0 - 1');
   }
-  res.json(setSettings(b));
+  if (b.opening_hours !== undefined && (typeof b.opening_hours !== 'string' || b.opening_hours.length > 140)) throw new HttpError(400, 'Giờ mở cửa tối đa 140 ký tự');
+  setSettings(b);
+  res.json(visibleSettings(req.user.role));
 };

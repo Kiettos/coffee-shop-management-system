@@ -118,12 +118,21 @@ function byCashier(range) {
 }
 
 /* ---------- 5. Món bán chạy / bán chậm + lợi nhuận theo món ---------- */
+// Phân bổ giảm giá theo giá trị từng dòng; lấy hiệu hai tổng lũy kế để giữ đúng tổng hóa đơn.
+const NET_SALES = `WITH lines AS (
+  SELECT i.product_id, i.quantity, i.unit_cost, i.quantity*i.unit_price AS gross, o.subtotal, o.total,
+    SUM(i.quantity*i.unit_price) OVER (PARTITION BY o.id ORDER BY i.id) AS cumulative
+  FROM order_items i JOIN orders o ON o.id=i.order_id WHERE ${PAID} AND i.status='ok'
+), sales AS (
+  SELECT product_id, quantity, quantity*unit_cost AS cost,
+    CASE WHEN subtotal>0 THEN ROUND(cumulative*total/subtotal,2)
+      - ROUND((cumulative-gross)*total/subtotal,2) ELSE 0 END AS revenue FROM lines
+)`;
+
 function productStats(range) {
   const costs = productCostMap();
-  const sold = all(`SELECT i.product_id, SUM(i.quantity) AS qty, SUM(i.quantity*i.unit_price) AS revenue,
-                           SUM(i.quantity*i.unit_cost) AS cost
-                    FROM order_items i JOIN orders o ON o.id = i.order_id
-                    WHERE ${PAID} AND i.status='ok' GROUP BY i.product_id`, range.start, range.end);
+  const sold = all(`${NET_SALES} SELECT product_id, SUM(quantity) AS qty, SUM(revenue) AS revenue,
+    SUM(cost) AS cost FROM sales GROUP BY product_id`, range.start, range.end);
   const map = new Map(sold.map((s) => [s.product_id, s]));
   return all(`SELECT p.id, p.name, p.price, p.active, c.name AS category FROM products p
               JOIN categories c ON c.id = p.category_id ORDER BY p.id`)
@@ -155,13 +164,10 @@ function productProfit(range) {
 
 /* ---------- 6. Theo danh mục ---------- */
 function byCategory(range) {
-  const rows = all(`SELECT c.id, c.name, COALESCE(SUM(i.quantity),0) AS qty, COALESCE(SUM(i.quantity*i.unit_price),0) AS revenue,
-                           COALESCE(SUM(i.quantity*i.unit_cost),0) AS cost
-                    FROM categories c
-                    LEFT JOIN products p ON p.category_id = c.id
-                    LEFT JOIN order_items i ON i.product_id = p.id AND i.status='ok'
-                      AND i.order_id IN (SELECT o.id FROM orders o WHERE ${PAID})
-                    GROUP BY c.id ORDER BY revenue DESC`, range.start, range.end);
+  const rows = all(`${NET_SALES} SELECT c.id, c.name, COALESCE(SUM(s.quantity),0) AS qty,
+    COALESCE(SUM(s.revenue),0) AS revenue, COALESCE(SUM(s.cost),0) AS cost
+    FROM categories c LEFT JOIN products p ON p.category_id=c.id
+    LEFT JOIN sales s ON s.product_id=p.id GROUP BY c.id ORDER BY revenue DESC`, range.start, range.end);
   const total = rows.reduce((s, r) => s + r.revenue, 0);
   return rows.map((r) => ({ ...r, revenue: r2(r.revenue), cost: r2(r.cost), profit: r2(r.revenue - r.cost),
     share: total ? r2((r.revenue / total) * 100) : 0 }));
@@ -218,15 +224,18 @@ function lossReport(range) {
 /* ---------- NÂNG CAO 1. Dự báo ngày hết hàng ---------- */
 function stockForecast(windowDays = 14) {
   const now = new Date();
-  const since = `${fmtDate(addDays(now, -windowDays))} 00:00:00`;
+  const recentDays = Math.ceil(windowDays / 2);
+  const since = `${fmtDate(addDays(now, 1 - windowDays))} 00:00:00`;
+  const recentSince = `${fmtDate(addDays(now, 1 - recentDays))} 00:00:00`;
+  const until = `${fmtDate(addDays(now, 1))} 00:00:00`;
   const rows = all(`SELECT i.id, i.name, i.unit, i.stock, i.min_stock, i.cost_per_unit, i.supplier,
         COALESCE(SUM(CASE WHEN t.type IN ('consume','return','waste') THEN -t.quantity END),0) AS used,
         COALESCE(SUM(CASE WHEN t.type IN ('consume','return','waste') AND t.created_at >= ? THEN -t.quantity END),0) AS used_recent
-      FROM ingredients i LEFT JOIN inventory_transactions t ON t.ingredient_id = i.id AND t.created_at >= ?
-      GROUP BY i.id`, `${fmtDate(addDays(now, -Math.ceil(windowDays / 2)))} 00:00:00`, since);
+      FROM ingredients i LEFT JOIN inventory_transactions t ON t.ingredient_id = i.id AND t.created_at >= ? AND t.created_at < ?
+      GROUP BY i.id`, recentSince, since, until);
   return rows.map((r) => {
     const rate = r.used / windowDays; // tốc độ tiêu thụ trung bình / ngày
-    const recentRate = r.used_recent / Math.ceil(windowDays / 2);
+    const recentRate = r.used_recent / recentDays;
     const trend = rate ? r2(((recentRate - rate) / rate) * 100) : 0; // nửa kỳ gần đây so với cả kỳ
     const useRate = Math.max(rate, recentRate); // thận trọng: lấy tốc độ cao hơn
     const daysLeft = useRate > 0 ? r.stock / useRate : null;
