@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#4a3324">
+  <meta name="theme-color" content="#233a31">
   <title>Bán hàng - Coffee Manager</title>
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
@@ -13,20 +13,22 @@
   <div id="page" class="hidden">
     <div class="pos">
       <section class="pos-menu">
+        <div class="menu-heading"><h2>Thực đơn</h2><span id="menu-count"></span></div>
         <div class="row">
-          <div class="field" style="flex:2"><input id="search" class="search" type="search" placeholder="🔍 Tìm món (phím tắt: /)"></div>
-          <div class="field" style="flex:0 0 auto"><button id="btn-pending">⏳ Đơn chờ thanh toán <span id="pending-count" class="badge neutral">0</span></button></div>
-          <div class="field" style="flex:0 0 auto"><a href="/orders.html" class="btn" style="text-decoration:none">📋 Quản lý / Hủy đơn</a></div>
+          <div class="field" style="flex:2"><input id="search" class="search" type="search" placeholder="Tìm món (phím tắt: /)"></div>
+          <div class="field" style="flex:0 0 auto"><button id="btn-pending">Đơn chờ thanh toán <span id="pending-count" class="badge neutral">0</span></button></div>
         </div>
-        <div class="chips" id="cat-chips"></div>
+        <div class="menu-filter"><div class="chips" id="cat-chips"></div>
+          <label class="check-label"><input type="checkbox" id="available-only"> Còn bán được</label></div>
         <div class="product-grid" id="products"><div class="muted">Đang tải thực đơn...</div></div>
       </section>
 
       <aside class="card cart" id="cart">
-        <div class="cart-toggle" id="cart-toggle"><b>🛒 Giỏ hàng · <span id="cart-count">0</span> món</b><b id="cart-total-mini">0đ</b></div>
+        <button type="button" aria-expanded="false" class="cart-toggle" id="cart-toggle"><b>Giỏ hàng · <span id="cart-count">0</span> món</b><b id="cart-total-mini">0đ</b></button>
         <div class="card-head"><h2>Đơn hàng mới</h2><button class="btn-sm btn-danger" id="btn-clear">Xóa hết</button></div>
         <div class="row">
-          <div class="field"><label for="table-no">Bàn / Số thẻ</label><input id="table-no" placeholder="VD: 5, Mang đi"></div>
+          <div class="field"><label for="service-type">Hình thức</label><select id="service-type"><option value="counter">Tại quán</option><option value="takeaway">Mang đi</option></select></div>
+          <div class="field" id="table-field"><label for="table-no">Bàn / Số thẻ</label><input id="table-no" placeholder="Số bàn"></div>
           <div class="field"><label for="discount">Giảm giá (đ)</label><input id="discount" type="number" min="0" step="1000" value="0" inputmode="numeric"></div>
         </div>
         <div class="cart-items" id="cart-items"></div>
@@ -36,15 +38,17 @@
           <div class="line"><b>Tổng cộng</b><span id="grand" class="grand num">0đ</span></div>
         </div>
         <div class="pay-buttons">
-          <button class="btn-success btn-lg" id="pay-cash">💵 Tiền mặt</button>
-          <button class="btn-primary btn-lg" id="pay-qr">📱 QR</button>
+          <button class="btn-success btn-lg" id="pay-cash">Tiền mặt</button>
+          <button class="btn-primary btn-lg" id="pay-qr">QR</button>
         </div>
         <button class="btn-block" style="margin-top:8px" id="btn-hold">Lưu đơn, thanh toán sau</button>
       </aside>
     </div>
   </div>
+  <script src="/shared/access.js"></script>
   <script src="/js/api.js"></script>
   <script src="/js/layout.js"></script>
+  <script src="/js/menu-catalog.js"></script>
   <script src="/js/order.js"></script>
 </body>
 </html>

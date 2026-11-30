@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#233a31">
+  <title>Bàn phục vụ · Coffee Manager</title>
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="page" class="hidden">
+    <div class="floor-tools"><div class="chips" aria-label="Lọc bàn">
+      <button class="chip active" data-filter="all">Tất cả</button><button class="chip" data-filter="open">Có đơn mở</button><button class="chip" data-filter="free">Bàn trống</button></div>
+      <button id="add-table" class="hidden">Thêm bàn</button><button id="reload-tables">Làm mới</button></div>
+    <p id="floor-summary" class="muted" role="status"></p><div id="floor" class="floor-grid"></div>
+  </div>
+  <script src="/shared/access.js"></script>
+  <script src="/js/api.js"></script><script src="/js/layout.js"></script><script src="/js/tables.js"></script>
+</body>
+</html>

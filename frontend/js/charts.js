@@ -1,8 +1,8 @@
 /* Tiện ích biểu đồ dùng Chart.js — bảng màu cố định theo thứ tự, nét mảnh, lưới nhạt, tooltip khi rê chuột */
 (function () {
-  const SERIES = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
+  const SERIES = ['#37634e', '#a86a44', '#c3914c', '#69878d', '#845c76', '#768b52', '#a85753', '#586f9b'];
   // Thang tuần tự 1 màu (xanh) cho heatmap: nhạt -> đậm
-  const SEQ = ['#cce3fd', '#b6d5f8', '#9dc8f7', '#84b9f3', '#6aabf1', '#519ced', '#338ced', '#257de0', '#2370cd', '#1b64be', '#1757ac', '#0f4a96', '#0e3d7e'];
+  const SEQ = ['#e9f0e7','#dce7d9','#cddfc9','#bcd4b8','#a8c7a8','#93b996','#7ea98a','#689a7c','#54896c','#46775e','#38664e','#2b5540','#1e4232'];
   const INK = '#191919'; const INK2 = '#666666'; const GRID = '#e7e7e7';
   const instances = new Map();
 
@@ -41,7 +41,7 @@
         labels,
         datasets: series.map((s, i) => ({
           label: s.label, data: s.data, borderColor: SERIES[s.color ?? i], backgroundColor: SERIES[s.color ?? i],
-          borderWidth: 2, pointRadius: labels.length > 40 ? 0 : 3, pointHoverRadius: 5, tension: 0.25,
+          borderWidth: 2, pointRadius: labels.length > 14 ? 0 : 3, pointHoverRadius: 5, tension: 0.25,
           borderDash: s.dashed ? [5, 4] : undefined, fill: false,
         })),
       },

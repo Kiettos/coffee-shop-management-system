@@ -1,5 +1,5 @@
 (function () {
-  const user = UI.init({ title: 'Sản phẩm & công thức', roles: ['admin', 'manager'] });
+  const user = UI.init({ title: 'Sản phẩm & công thức' });
   if (!user) return;
   const { esc, money, num, pct, table, toast, modal, showError, confirmDialog } = UI;
   const $ = (s) => document.querySelector(s);
@@ -31,9 +31,9 @@
       { key: 'price', label: 'Giá bán', type: 'money' },
       { key: 'cost', label: 'Giá vốn (công thức)', type: 'money' },
       { key: 'profit', label: 'Lãi / ly', render: (p) => money(p.price - p.cost), sortValue: (p) => p.price - p.cost },
-      { key: 'margin', label: 'Biên LN', render: (p) => `${pct(p.margin)} ${p.margin < 50 ? '<span class="badge warning">⚠ thấp</span>' : ''}`, sortValue: (p) => p.margin },
-      { key: 'recipe', label: 'Công thức', sort: false, render: (p) => `<span class="small muted">${p.recipe.map((r) => `${esc(r.name)} ${num(r.quantity)}${esc(r.unit)}`).join(' · ') || '<span class="badge warning">⚠ chưa có công thức</span>'}</span>` },
-      { key: 'can_make', label: 'Làm được', render: (p) => (p.can_make === null ? '—' : p.can_make === 0 ? '<span class="badge critical">✖ 0</span>' : `${num(p.can_make)} ly`), sortValue: (p) => p.can_make ?? 1e9 },
+      { key: 'margin', label: 'Biên LN', render: (p) => `${pct(p.margin)} ${p.margin < 50 ? '<span class="badge warning">thấp</span>' : ''}`, sortValue: (p) => p.margin },
+      { key: 'recipe', label: 'Công thức', sort: false, render: (p) => `<span class="small muted">${p.recipe.map((r) => `${esc(r.name)} ${num(r.quantity)}${esc(r.unit)}`).join(' · ') || '<span class="badge warning">chưa có công thức</span>'}</span>` },
+      { key: 'can_make', label: 'Làm được', render: (p) => (p.can_make === null ? '—' : p.can_make === 0 ? '<span class="badge critical">0</span>' : `${num(p.can_make)} ly`), sortValue: (p) => p.can_make ?? 1e9 },
       { key: 'id', label: '', sort: false, cls: 'actions', render: (p) => `<button class="btn-sm" data-edit="${p.id}">Sửa</button>` },
     ], rows);
     document.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => productDialog(products.find((p) => p.id === Number(b.dataset.edit))); });
@@ -63,16 +63,17 @@
     p = p || { name: '', price: 0, category_id: catFilter || categories[0]?.id, active: 1, recipe: [] };
     const ingOpts = (sel) => ingredients.map((i) => `<option value="${i.id}" ${i.id === sel ? 'selected' : ''}>${esc(i.name)} (${esc(i.unit)})</option>`).join('');
     const rowHtml = (r = {}) => `<div class="recipe-row"><select class="r-ing">${ingOpts(r.ingredient_id)}</select>
-      <input class="r-qty" type="number" min="0" step="any" value="${r.quantity ?? ''}" placeholder="Định lượng"><button class="btn-sm r-del" aria-label="Xóa">✕</button></div>`;
+      <input class="r-qty" type="number" min="0" step="any" value="${r.quantity ?? ''}" placeholder="Định lượng"><button class="btn-sm r-del" aria-label="Xóa">Xóa</button></div>`;
     const m = modal({
       title: isNew ? 'Thêm món mới' : `Sửa món: ${p.name}`, wide: true,
       body: `<div class="row"><div class="field" style="flex:2"><label>Tên món</label><input id="p-name" value="${esc(p.name)}"></div>
           <div class="field"><label>Danh mục</label><select id="p-cat">${categories.map((c) => `<option value="${c.id}" ${c.id === p.category_id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></div>
           <div class="field"><label>Giá bán (đ)</label><input id="p-price" type="number" min="0" step="1000" value="${p.price}"></div></div>
+        <div class="field"><label for="p-description">Mô tả trên thực đơn khách</label><textarea id="p-description" maxlength="500" rows="2">${esc(p.description || '')}</textarea></div>
         <label style="font-weight:400;display:flex;gap:6px;align-items:center"><input type="checkbox" id="p-active" ${p.active ? 'checked' : ''} style="width:auto;min-height:auto"> Đang bán</label>
         <h3 class="section-gap">Công thức pha chế (định lượng cho 1 ly / 1 phần)</h3>
         <div id="rows">${p.recipe.map(rowHtml).join('')}</div>
-        <button class="btn-sm" id="add-row">➕ Thêm nguyên liệu</button>
+        <button class="btn-sm" id="add-row">Thêm nguyên liệu</button>
         <div class="card section-gap" style="background:var(--brand-soft)" id="cost-box"></div>`,
       foot: `${isNew ? '' : '<button class="btn-danger" data-a="del" style="margin-right:auto">Xóa / ngừng bán</button>'}<button data-a="no">Hủy</button><button class="btn-primary" data-a="ok">Lưu</button>`,
     });
@@ -82,7 +83,7 @@
       const price = Number(m.$('#p-price').value) || 0;
       const margin = price ? ((price - cost) / price) * 100 : 0;
       m.$('#cost-box').innerHTML = `Giá vốn: <b>${money(cost)}</b> · Lãi / ly: <b>${money(price - cost)}</b> · Biên lợi nhuận: <b>${pct(margin)}</b>
-        ${margin < 50 ? ' <span class="badge warning">⚠ Biên lợi nhuận thấp</span>' : ' <span class="badge good">✔ Tốt</span>'}`;
+        ${margin < 50 ? ' <span class="badge warning">Biên lợi nhuận thấp</span>' : ' <span class="badge good">Tốt</span>'}`;
     };
     const bind = () => {
       m.$$('.r-del').forEach((b) => { b.onclick = () => { b.parentElement.remove(); updCost(); }; });
@@ -93,7 +94,7 @@
     bind(); updCost();
     m.$('[data-a=no]').onclick = m.close;
     m.$('[data-a=ok]').onclick = async () => {
-      const body = { name: m.$('#p-name').value, category_id: Number(m.$('#p-cat').value), price: Number(m.$('#p-price').value), active: m.$('#p-active').checked, recipe: readRecipe() };
+      const body = { name: m.$('#p-name').value, description: m.$('#p-description').value, category_id: Number(m.$('#p-cat').value), price: Number(m.$('#p-price').value), active: m.$('#p-active').checked, recipe: readRecipe() };
       if (!body.recipe.length && !(await confirmDialog('Món chưa có công thức — hệ thống sẽ không trừ kho và giá vốn = 0. Vẫn lưu?'))) return;
       try { if (isNew) await Api.post('/api/products', body); else await Api.put(`/api/products/${p.id}`, body); m.close(); toast('Đã lưu món', 'success'); load(); } catch (e) { showError(e); }
     };

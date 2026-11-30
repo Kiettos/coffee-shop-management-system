@@ -1,43 +1,93 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="vi">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#4a3324">
-  <title>Đăng nhập - Coffee Manager</title>
-  <link rel="manifest" href="/manifest.webmanifest">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#fbf8f0">
+  <meta name="description" content="Xem thực đơn cà phê, trà và bánh, giá tại quầy và thông tin cửa hàng.">
+  <title>Thực đơn và cửa hàng</title>
   <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
-  <link rel="apple-touch-icon" href="/img/icon.svg">
-  <link rel="stylesheet" href="/css/style.css">
+  <link rel="stylesheet" href="/css/storefront.css">
+  <link rel="preload" as="image" href="/img/ca-phe-phin.webp">
+  <script defer src="/js/menu-catalog.js"></script>
+  <script defer src="/shared/access.js"></script>
+  <script defer src="/js/storefront.js"></script>
 </head>
-<body>
-  <div class="login-page">
-    <form class="login-card" id="login-form" novalidate>
-      <div class="brand">
-        <div class="cup">☕</div>
-        <h1>Coffee Manager</h1>
-        <div class="muted">Hệ thống quản lý quán cafe</div>
+<body id="dau-trang">
+  <a class="skip-link" href="#thuc-don">Đến thực đơn</a>
+  <header class="mast">
+    <div class="wrap mast-inner">
+      <a class="wordmark" href="/" data-shop-name>Coffee House</a>
+      <nav aria-label="Điều hướng cửa hàng">
+        <a href="#thuc-don">Thực đơn</a><a href="#cua-hang">Cửa hàng</a>
+      </nav>
+      <a class="staff-link" href="/login.html" id="staff-entry">Đăng nhập nhân viên</a>
+    </div>
+  </header>
+  <main>
+    <section class="cover" aria-labelledby="cover-title">
+      <img class="cover-photo" src="/img/ca-phe-phin.webp" width="1774" height="887" fetchpriority="high" alt="Ly cà phê sữa đá và phin inox trên mặt quầy trong nắng">
+      <div class="wrap cover-inner">
+        <p class="service">Tại quán <span aria-hidden="true">/</span> Mang đi</p>
+        <h1 id="cover-title"><span>Thực đơn</span> <em>của quán</em></h1>
+        <p class="cover-price" id="feature-price" hidden></p>
+        <div class="cover-actions"><a class="cover-action" href="#thuc-don">Xem thực đơn</a>
+          <button class="cover-detail" id="feature-details" type="button" hidden>Xem món</button></div>
       </div>
-      <div class="error hidden" id="login-error" role="alert"></div>
-      <div class="field">
-        <label for="username">Tên đăng nhập</label>
-        <input id="username" name="username" autocomplete="username" autocapitalize="none" required>
+    </section>
+
+    <section id="thuc-don" class="menu wrap" aria-labelledby="menu-heading">
+      <div class="menu-head">
+        <h2 id="menu-heading">Thực đơn</h2>
+        <div class="tools">
+          <label class="sr-only" for="menu-search">Tìm theo tên món</label>
+          <input type="search" id="menu-search" placeholder="Tìm theo tên món" autocomplete="off">
+          <button class="saved-toggle" id="saved-toggle" type="button" aria-pressed="false">Đã lưu <span id="saved-count">0</span></button>
+        </div>
       </div>
-      <div class="field">
-        <label for="password">Mật khẩu</label>
-        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <div class="filter-row">
+        <div id="categories" class="categories" role="group" aria-label="Lọc theo danh mục"></div>
+        <div class="filter-meta"><label for="only-available"><input type="checkbox" id="only-available"> Còn phục vụ</label>
+          <span class="result-count" id="result-count" role="status"></span></div>
       </div>
-      <button class="btn-primary btn-lg btn-block" id="login-btn" type="submit">Đăng nhập</button>
-      <div class="demo-accounts">
-        <b>Tài khoản dùng thử</b> (bấm để điền):<br>
-        Quản trị: <code data-u="admin" data-p="admin123">admin / admin123</code><br>
-        Quản lý: <code data-u="quanly" data-p="quanly123">quanly / quanly123</code><br>
-        Thu ngân: <code data-u="thungan1" data-p="123456">thungan1 / 123456</code><br>
-        Pha chế: <code data-u="phache1" data-p="123456">phache1 / 123456</code>
+      <p id="menu-status" class="menu-status" role="status">Đang tải thực đơn…</p>
+      <button id="retry" class="quiet-action" type="button" hidden>Thử tải lại</button>
+      <ul class="menu-grid" id="items" aria-label="Danh sách món"></ul>
+      <button id="clear-filters" class="quiet-action" type="button" hidden>Xem tất cả món</button>
+      <button id="more" class="more" type="button" hidden></button>
+      <noscript><p>Vui lòng bật JavaScript để xem giá và thực đơn hiện tại.</p></noscript>
+    </section>
+
+    <section id="cua-hang" class="visit" aria-labelledby="visit-heading">
+      <div class="wrap visit-inner">
+        <div class="visit-title"><h2 id="visit-heading">Ghé quán</h2><p data-shop-name>Coffee House</p></div>
+        <div class="visit-address"><h3 id="address-label">Địa chỉ</h3><address id="address">Đang tải thông tin cửa hàng…</address>
+          <div class="visit-hours" id="visit-hours" hidden><h3>Giờ mở cửa</h3><p id="opening-hours"></p></div>
+          <a id="map-link" class="map-link" hidden target="_blank" rel="noopener noreferrer">Xem bản đồ</a>
+          <button id="copy-address" type="button" hidden>Sao chép địa chỉ</button><span id="copy-status" role="status"></span>
+        </div>
+        <div class="visit-photo" aria-hidden="true"><img src="/img/espresso.jpg" alt="" loading="lazy"></div>
       </div>
-    </form>
-  </div>
-  <script src="/js/api.js"></script>
-  <script src="/js/login.js"></script>
+    </section>
+  </main>
+  <template id="menu-card">
+    <li class="menu-card">
+      <div class="card-photo"><img alt="" loading="lazy" width="320" height="240">
+        <span class="no-photo" hidden></span><span class="stock-state" hidden>Tạm hết</span></div>
+      <div class="card-info"><h3><button class="dish-open" type="button"></button></h3><span class="price"></span></div>
+      <div class="card-meta"><span class="category-name"></span><button class="save" type="button">Lưu món</button></div>
+    </li>
+  </template>
+  <dialog id="dish-dialog" class="dish-dialog" aria-labelledby="dish-name">
+    <div class="dish-header"><span id="dish-category"></span><button id="dish-close" type="button" autofocus>Đóng</button></div>
+    <div class="dish-body"><div class="dish-visual"><img id="dish-photo" alt=""><span id="dish-no-photo" hidden></span></div>
+      <div class="dish-copy"><h2 id="dish-name"></h2><p id="dish-price"></p>
+        <p id="dish-status"></p><p id="dish-description" hidden></p>
+        <div class="dish-actions"><button id="dish-save" class="primary" type="button" aria-pressed="false">Lưu món</button>
+          <button id="dish-group" type="button"></button></div>
+      </div>
+    </div>
+  </dialog>
+  <footer class="wrap foot"><span data-shop-name>Coffee House</span><a href="#dau-trang">Về đầu trang</a></footer>
 </body>
 </html>

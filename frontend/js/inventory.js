@@ -1,16 +1,16 @@
 (function () {
-  const user = UI.init({ title: 'Kho nguyên liệu', roles: ['admin', 'manager', 'cashier', 'barista'] });
+  const user = UI.init({ title: 'Kho nguyên liệu' });
   if (!user) return;
   const { esc, money, num, table, toast, modal, showError, confirmDialog } = UI;
   const $ = (s) => document.querySelector(s);
-  const isManager = ['admin', 'manager'].includes(user.role);
-  const canWaste = ['admin', 'manager', 'barista'].includes(user.role); // Thu ngân không có quyền hủy nguyên liệu
+  const isManager = CoffeeAccess.can(user.role, 'manage');
+  const canWaste = CoffeeAccess.can(user.role, 'prepare');
   if (!isManager) document.querySelectorAll('[data-manager]').forEach((e) => e.classList.add('hidden'));
 
   const LEVEL = {
-    ok: '<span class="badge good">✔ Đủ</span>', low: '<span class="badge warning">⚠ Dưới định mức</span>', out: '<span class="badge critical">✖ Hết</span>',
+    ok: '<span class="badge good">Đủ</span>', low: '<span class="badge warning">Dưới định mức</span>', out: '<span class="badge critical">Hết</span>',
   };
-  const TX = { import: '📥 Nhập', consume: '☕ Bán', return: '↩ Hoàn', waste: '🗑 Hủy', adjust: '⚖ Kiểm kê' };
+  const TX = { import: 'Nhập', consume: 'Bán', return: 'Hoàn', waste: 'Hủy', adjust: 'Kiểm kê' };
   let items = [];
   let level = '';
 
@@ -18,12 +18,12 @@
     try { items = await Api.get('/api/ingredients'); } catch (e) { return showError(e); }
     $('#i-kpis').innerHTML = `
       <div class="kpi"><div class="label">Số nguyên liệu</div><div class="value">${items.length}</div></div>
-      <div class="kpi"><div class="label">Giá trị tồn kho</div><div class="value">${money(items.reduce((s, i) => s + Math.max(i.stock, 0) * i.cost_per_unit, 0))}</div></div>
-      <div class="kpi"><div class="label">⚠ Dưới định mức</div><div class="value">${items.filter((i) => i.level === 'low').length}</div></div>
-      <div class="kpi"><div class="label">✖ Hết hàng</div><div class="value">${items.filter((i) => i.level === 'out').length}</div></div>`;
+      ${isManager ? `<div class="kpi"><div class="label">Giá trị tồn kho</div><div class="value">${money(items.reduce((s, i) => s + Math.max(i.stock, 0) * i.cost_per_unit, 0))}</div></div>` : ''}
+      <div class="kpi"><div class="label">Dưới định mức</div><div class="value">${items.filter((i) => i.level === 'low').length}</div></div>
+      <div class="kpi"><div class="label">Hết hàng</div><div class="value">${items.filter((i) => i.level === 'out').length}</div></div>`;
     $('#tx-ing').innerHTML = '<option value="">Tất cả nguyên liệu</option>' + items.map((i) => `<option value="${i.id}">${esc(i.name)}</option>`).join('');
     renderStock();
-    renderCount();
+    if (isManager) renderCount();
   }
 
   function renderStock() {
@@ -34,19 +34,17 @@
       { key: 'stock', label: 'Tồn kho', render: (i) => `<b>${num(i.stock)}</b> ${esc(i.unit)}`, sortValue: (i) => i.stock },
       { key: 'min_stock', label: 'Định mức tối thiểu', render: (i) => `${num(i.min_stock)} ${esc(i.unit)}`, sortValue: (i) => i.min_stock },
       { key: 'level', label: 'Trạng thái', render: (i) => LEVEL[i.level], sortValue: (i) => ({ out: 0, low: 1, ok: 2 }[i.level]) },
-      { key: 'cost_per_unit', label: 'Giá vốn / ĐV', render: (i) => `${num(i.cost_per_unit)}đ/${esc(i.unit)}`, sortValue: (i) => i.cost_per_unit },
+      ...(isManager ? [{ key: 'cost_per_unit', label: 'Giá vốn / ĐV', render: (i) => `${num(i.cost_per_unit)}đ/${esc(i.unit)}`, sortValue: (i) => i.cost_per_unit },
       { key: 'value', label: 'Giá trị tồn', render: (i) => money(Math.max(i.stock, 0) * i.cost_per_unit), sortValue: (i) => i.stock * i.cost_per_unit },
       { key: 'supplier', label: 'Nhà cung cấp' },
-      { key: 'used_in', label: 'Dùng trong (món)', type: 'num' },
+      { key: 'used_in', label: 'Dùng trong (món)', type: 'num' }] : []),
       { key: 'id', label: '', sort: false, cls: 'actions', render: (i) => `
         ${isManager ? `<button class="btn-sm btn-primary" data-imp="${i.id}">Nhập</button> ` : ''}
         ${canWaste ? `<button class="btn-sm" data-waste="${i.id}">Hủy hỏng</button>` : ''}
         ${isManager ? ` <button class="btn-sm" data-edit="${i.id}">Sửa</button>` : ''}` },
     ], rows);
     document.querySelectorAll('[data-imp]').forEach((b) => { b.onclick = () => importDialog(Number(b.dataset.imp)); });
-    if (canWaste) {
-      document.querySelectorAll('[data-waste]').forEach((b) => { b.onclick = () => wasteDialog(items.find((i) => i.id === Number(b.dataset.waste))); });
-    }
+    document.querySelectorAll('[data-waste]').forEach((b) => { b.onclick = () => wasteDialog(items.find((i) => i.id === Number(b.dataset.waste))); });
     document.querySelectorAll('[data-edit]').forEach((b) => { b.onclick = () => editDialog(items.find((i) => i.id === Number(b.dataset.edit))); });
   }
 
@@ -83,13 +81,13 @@
     const opts = (sel) => items.map((i) => `<option value="${i.id}" ${i.id === sel ? 'selected' : ''}>${esc(i.name)} (${esc(i.unit)})</option>`).join('');
     const rowHtml = (sel) => `<div class="recipe-row" style="grid-template-columns:1fr 100px 110px 40px">
       <select class="r-ing">${opts(sel)}</select><input class="r-qty" type="number" min="0" placeholder="SL">
-      <input class="r-cost" type="number" min="0" step="0.01" placeholder="Đơn giá"><button class="btn-sm r-del" aria-label="Xóa dòng">✕</button></div>`;
+      <input class="r-cost" type="number" min="0" step="0.01" placeholder="Đơn giá"><button class="btn-sm r-del" aria-label="Xóa dòng">Xóa</button></div>`;
     const m = modal({
-      title: '📥 Phiếu nhập hàng', wide: true,
+      title: 'Phiếu nhập hàng', wide: true,
       body: `<p class="muted small">Để trống đơn giá để dùng giá vốn hiện tại. Giá vốn sẽ được cập nhật theo phương pháp bình quân gia quyền.</p>
         <div class="recipe-row muted small" style="grid-template-columns:1fr 100px 110px 40px"><b>Nguyên liệu</b><b>Số lượng</b><b>Đơn giá (đ)</b><span></span></div>
         <div id="rows">${rowHtml(preselect)}</div>
-        <button class="btn-sm" id="add-row">➕ Thêm dòng</button>
+        <button class="btn-sm" id="add-row">Thêm dòng</button>
         <div class="field section-gap"><label>Ghi chú</label><input id="note" placeholder="VD: Nhập từ NCC ABC, hóa đơn số..."></div>`,
       foot: '<button data-a="no">Hủy</button><button class="btn-primary" data-a="ok">Lưu phiếu nhập</button>',
     });
@@ -114,7 +112,7 @@
 
   function wasteDialog(ing) {
     const m = modal({
-      title: `🗑 Hủy hàng hỏng: ${ing.name}`,
+      title: `Hủy hàng hỏng: ${ing.name}`,
       body: `<div class="field"><label>Số lượng hủy (${esc(ing.unit)}) — tồn hiện tại ${num(ing.stock)}</label><input id="qty" type="number" min="0"></div>
         <div class="field"><label>Lý do</label><select id="note"><option>Hết hạn sử dụng</option><option>Đổ vỡ</option><option>Hư hỏng / biến chất</option><option>Pha thử / đào tạo</option></select></div>`,
       foot: '<button data-a="no">Hủy</button><button class="btn-danger" data-a="ok">Xác nhận hủy hàng</button>',
@@ -149,7 +147,7 @@
       const r = await Api.post('/api/inventory/count', { counts, note: 'Kiểm kê' });
       const loss = r.results.reduce((s, x) => s + Math.min(x.value, 0), 0);
       modal({
-        title: '⚖ Kết quả kiểm kê',
+        title: 'Kết quả kiểm kê',
         body: `<p>Tổng giá trị thất thoát phát hiện: <b style="color:#b42b2c">${money(-loss)}</b></p>
           <div class="table-wrap"><table><thead><tr><th>Nguyên liệu</th><th class="num">Hệ thống</th><th class="num">Thực tế</th><th class="num">Chênh lệch</th><th class="num">Giá trị</th></tr></thead><tbody>
           ${r.results.map((x) => `<tr><td>${esc(x.ingredient)}</td><td class="num">${num(x.system_qty)}</td><td class="num">${num(x.counted_qty)}</td>

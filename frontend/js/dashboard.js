@@ -1,6 +1,6 @@
 /* Trang báo cáo & phân tích dữ liệu */
 (function () {
-  const user = UI.init({ title: 'Báo cáo & phân tích', roles: ['admin', 'manager'] });
+  const user = UI.init({ title: 'Báo cáo & phân tích' });
   if (!user) return;
   const { esc, money, num, pct, table, delta, toast, showError } = UI;
   const $ = (s) => document.querySelector(s);
@@ -71,13 +71,13 @@
       render();
     } catch (e) {
       showError(e, 'Không tải được báo cáo');
-      $('#kpis').innerHTML = `<div class="card">${e.network ? '📡 Mất mạng — báo cáo cần kết nối tới máy chủ.' : esc(e.message)}</div>`;
+      $('#kpis').innerHTML = `<div class="card">${e.network ? 'Mất mạng — báo cáo cần kết nối tới máy chủ.' : esc(e.message)}</div>`;
     }
   }
 
   const STATUS = {
-    out: '<span class="badge critical">✖ Đã hết</span>', critical: '<span class="badge critical">⛔ Nguy cấp</span>',
-    warning: '<span class="badge warning">⚠ Sắp hết</span>', ok: '<span class="badge good">✔ Ổn định</span>',
+    out: '<span class="badge critical">Đã hết</span>', critical: '<span class="badge critical">Nguy cấp</span>',
+    warning: '<span class="badge warning">Sắp hết</span>', ok: '<span class="badge good">Ổn định</span>',
   };
 
   function kpi(label, value, change, opts) {
@@ -87,7 +87,7 @@
   function render() {
     const s = rep.summary;
     const groupLabel = { day: 'ngày', week: 'tuần', month: 'tháng' }[$('#group').value];
-    $('#range-note').textContent = `Kỳ này: ${s.range.from} → ${s.range.to} (${s.range.days} ngày) · so sánh với kỳ trước: ${s.previous_range.from} → ${s.previous_range.to}`;
+    $('#range-note').textContent = `Kỳ này: ${s.range.from} đến ${s.range.to} (${s.range.days} ngày) · so sánh với kỳ trước: ${s.previous_range.from} đến ${s.previous_range.to}`;
     $('#kpis').innerHTML = [
       kpi('Doanh thu', money(s.current.revenue), s.change.revenue),
       kpi('Số đơn', num(s.current.orders), s.change.orders),
@@ -108,7 +108,7 @@
     table($('#t-ts'), [
       { key: 'period', label: 'Kỳ' }, { key: 'orders', label: 'Số đơn', type: 'num' },
       { key: 'revenue', label: 'Doanh thu', type: 'money' }, { key: 'profit', label: 'Lợi nhuận', type: 'money' },
-      { key: 'change', label: `So với ${groupLabel} trước`, render: (r) => (r.change === null ? '—' : `${r.change > 0 ? '▲' : r.change < 0 ? '▼' : ''} ${pct(Math.abs(r.change))}`), sortValue: (r) => r.change ?? -1e9 },
+      { key: 'change', label: `So với ${groupLabel} trước`, render: (r) => (r.change === null ? '—' : `${r.change > 0 ? 'Tăng' : r.change < 0 ? 'Giảm' : ''} ${pct(Math.abs(r.change))}`), sortValue: (r) => r.change ?? -1e9 },
     ], ts);
 
     // Thanh toán
@@ -138,7 +138,7 @@
       { key: 'name', label: 'Món' }, { key: 'category', label: 'Danh mục' },
       { key: 'price', label: 'Giá bán', type: 'money' }, { key: 'unit_cost', label: 'Giá vốn', type: 'money' },
       { key: 'unit_profit', label: 'LN / ly', type: 'money' },
-      { key: 'unit_margin', label: 'Biên LN', render: (r) => `${pct(r.unit_margin)} ${r.unit_margin < 50 ? '<span class="badge warning">⚠ thấp</span>' : ''}`, sortValue: (r) => r.unit_margin },
+      { key: 'unit_margin', label: 'Biên LN', render: (r) => `${pct(r.unit_margin)} ${r.unit_margin < 50 ? '<span class="badge warning">thấp</span>' : ''}`, sortValue: (r) => r.unit_margin },
       { key: 'qty', label: 'SL bán', type: 'num' }, { key: 'profit', label: 'Tổng lợi nhuận', type: 'money', bar: true },
     ], rep.profit);
 
@@ -167,7 +167,7 @@
       { key: 'name', label: 'Nguyên liệu' }, { key: 'unit', label: 'ĐVT' },
       { key: 'theoretical', label: 'Lý thuyết', type: 'num' }, { key: 'actual', label: 'Thực tế', type: 'num' },
       { key: 'wasted', label: 'Hủy / hỏng', type: 'num' }, { key: 'count_diff', label: 'Thiếu khi kiểm kê', type: 'num' },
-      { key: 'loss_pct', label: 'Thất thoát %', render: (r) => `${pct(r.loss_pct)} ${r.loss_pct > 3 ? '<span class="badge serious">⚠ kiểm tra</span>' : ''}`, sortValue: (r) => r.loss_pct },
+      { key: 'loss_pct', label: 'Thất thoát %', render: (r) => `${pct(r.loss_pct)} ${r.loss_pct > 3 ? '<span class="badge serious">kiểm tra</span>' : ''}`, sortValue: (r) => r.loss_pct },
       { key: 'loss_value', label: 'Giá trị thất thoát', type: 'money', bar: true },
     ], L.rows);
     table($('#t-usage'), [
@@ -197,7 +197,7 @@
       { key: 'daily_usage', label: 'Dùng / ngày', type: 'num' },
       { key: 'days_left', label: 'Còn đủ (ngày)', type: 'num' }, { key: 'stockout_date', label: 'Dự kiến hết' },
       { key: 'status', label: 'Trạng thái', render: (r) => STATUS[r.status], sortValue: (r) => ({ out: 0, critical: 1, warning: 2, ok: 3 }[r.status]) },
-    ], rep.forecast.filter((f) => f.status !== 'ok').slice(0, 10), { empty: 'Tất cả nguyên liệu đều đủ dùng trên 7 ngày ✔' });
+    ], rep.forecast.filter((f) => f.status !== 'ok').slice(0, 10), { empty: 'Tất cả nguyên liệu đều đủ dùng trên 7 ngày ' });
   }
 
   setPreset('30');

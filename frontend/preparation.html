@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#233a31">
+  <title>Quầy pha chế · Coffee Manager</title>
+  <link rel="icon" href="/img/icon.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <div id="page" class="hidden">
+    <div class="board-tools">
+      <input type="search" id="ticket-search" placeholder="Tìm theo bàn, mã đơn hoặc món" aria-label="Tìm phiếu pha chế">
+      <span id="last-update" role="status"></span><button id="refresh-board">Làm mới</button>
+    </div>
+    <div id="prep-board" class="prep-board" aria-label="Phiếu pha chế"></div>
+  </div>
+  <script src="/shared/access.js"></script>
+  <script src="/js/api.js"></script><script src="/js/layout.js"></script><script src="/js/preparation.js"></script>
+</body>
+</html>
